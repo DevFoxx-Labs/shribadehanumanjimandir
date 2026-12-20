@@ -1,85 +1,64 @@
-import { site } from "@/config/site";
+import { facts } from "@/content/facts";
+import { templeTimings } from "@/content/temple/timings";
+import { localePath, type Locale } from "@/lib/i18n";
+import { openingHoursSpec, type TimingConfig } from "@/lib/timings";
 import { absUrl } from "@/lib/seo";
+import { brand } from "@/lib/site";
 
 /**
- * Renders schema.org JSON-LD. Serialised with `<`, `>` and `&` hex-escaped so
- * no value can close the script tag (security rule: JSON in <script> is
- * escaped). Data is static and server-rendered.
+ * Renders schema.org JSON-LD. Serialised with `<`, `>` and `&` hex-escaped so no value can
+ * close the script tag (security rule: JSON in <script> is escaped). Server-rendered.
+ * `templeSchema` gives the HinduTemple node with opening hours from the timings config.
  */
 export function JsonLd({ data }: { data: Record<string, unknown> | Record<string, unknown>[] }) {
-  const json = JSON.stringify(data)
-    .replace(/</g, "\\u003c")
-    .replace(/>/g, "\\u003e")
-    .replace(/&/g, "\\u0026");
+  const json = JSON.stringify(data).replace(/</g, "\\u003c").replace(/>/g, "\\u003e").replace(/&/g, "\\u0026");
   return <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: json }} />;
 }
 
-const ORG_ID = `${site.url}/#organization`;
-const SITE_ID = `${site.url}/#website`;
-const APP_ID = `${site.url}/#app`;
+const SITE_ID = `${brand.url}/#website`;
 
-export function organizationSchema() {
-  return {
-    "@type": "Organization",
-    "@id": ORG_ID,
-    name: site.company.brand,
-    url: site.company.website,
-    logo: absUrl("/icon.png"),
-    ...(site.app.isLive ? { sameAs: [site.app.playStoreUrl] } : {}),
-  };
-}
-
-export function websiteSchema() {
+export function websiteSchema(locale: Locale) {
   return {
     "@type": "WebSite",
     "@id": SITE_ID,
     url: absUrl("/"),
-    name: site.name,
-    description: site.seoDescription,
-    inLanguage: ["en-IN", "hi-IN"],
-    publisher: { "@id": ORG_ID },
-  };
-}
-
-/** The Android app itself — what Google should understand this site is about. */
-export function appSchema() {
-  return {
-    "@type": "MobileApplication",
-    "@id": APP_ID,
-    name: site.name,
-    description: site.seoDescription,
-    url: absUrl("/"),
-    image: absUrl("/opengraph-image.jpg"),
-    applicationCategory: "BusinessApplication",
-    applicationSubCategory: "Gym management",
-    operatingSystem: `Android ${site.app.minAndroid.replace("Android ", "")} or later`,
-    softwareVersion: site.app.version,
-    inLanguage: ["en", "hi"],
-    offers: { "@type": "Offer", price: "0", priceCurrency: "INR" },
-    featureList: [
-      "Member management with plans, packages and trainers",
-      "Fee collection with UPI QR bills",
-      "Numbered PDF receipts with tamper-check QR verification",
-      "Fee-due and membership-expiry reminders",
-      "SMS and WhatsApp message templates",
-      "Revenue, expense and trainer payout reports",
-      "Works offline; MPIN and fingerprint lock; encrypted backups",
-      "English and Hindi",
-    ],
-    publisher: { "@id": ORG_ID },
-    ...(site.app.isLive ? { downloadUrl: site.app.playStoreUrl, installUrl: site.app.playStoreUrl } : {}),
+    name: brand.name[locale],
+    description: brand.seo.description[locale],
+    inLanguage: ["hi-IN", "en-IN"],
   };
 }
 
 export function breadcrumbSchema(items: { name: string; path: string }[]) {
   return {
     "@type": "BreadcrumbList",
-    itemListElement: items.map((it, i) => ({
-      "@type": "ListItem",
-      position: i + 1,
-      name: it.name,
-      item: absUrl(it.path),
-    })),
+    itemListElement: items.map((it, i) => ({ "@type": "ListItem", position: i + 1, name: it.name, item: absUrl(it.path) })),
+  };
+}
+
+/** WebSite + BreadcrumbList (+ any extra nodes) for an inner page. `crumbs` are paths without the locale prefix. */
+export function pageGraph(locale: Locale, homeName: string, crumbs: { name: string; path: string }[], ...extra: Record<string, unknown>[]) {
+  const trail = [{ name: homeName, path: "/" }, ...crumbs].map((c) => ({ name: c.name, path: localePath(locale, c.path) }));
+  return graph(websiteSchema(locale), breadcrumbSchema(trail), ...extra);
+}
+
+/** HinduTemple (Plan B8). Address, phone and geo only when confirmed (never a placeholder). */
+export function templeSchema(locale: Locale, config: TimingConfig = templeTimings) {
+  const c = brand.contact;
+  return {
+    "@type": "HinduTemple",
+    "@id": `${brand.url}/#temple`,
+    name: brand.name[locale],
+    url: absUrl(localePath(locale, "/")),
+    description: brand.seo.description[locale],
+    openingHoursSpecification: openingHoursSpec(config),
+    publicAccess: true,
+    isAccessibleForFree: true,
+    address: c.address.isPlaceholder
+      ? { "@type": "PostalAddress", addressLocality: "Prayagraj", addressRegion: "Uttar Pradesh", addressCountry: "IN" }
+      : { "@type": "PostalAddress", streetAddress: c.address[locale], addressLocality: "Prayagraj", addressRegion: "Uttar Pradesh", addressCountry: "IN" },
+    ...(c.phone.isPlaceholder ? {} : { telephone: c.phone.en }),
+    ...(facts.geo ? { geo: { "@type": "GeoCoordinates", latitude: facts.geo.lat, longitude: facts.geo.lng } } : {}),
+    ...(c.mapsUrl ? { hasMap: c.mapsUrl } : {}),
   };
 }
 

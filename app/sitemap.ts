@@ -1,28 +1,20 @@
 import type { MetadataRoute } from "next";
-import { site } from "@/config/site";
-import { featurePages } from "@/content/features";
-import { legalRegistry } from "@/content/legal";
+import { localePath } from "@/lib/i18n";
+import { sitePaths } from "@/lib/page-index";
+import { absUrl } from "@/lib/seo";
+import { brand } from "@/lib/site";
 
+/**
+ * Every built public page (lib/page-index.ts: ready routes, their detail pages, legal notices), in Hindi and English,
+ * each with hreflang alternates. A page enters the sitemap when its route is flipped to ready.
+ */
 export default function sitemap(): MetadataRoute.Sitemap {
-  const legal = legalRegistry.flatMap((entry) => {
-    const en = `${site.url}/legal/${entry.slug}`;
-    const hi = `${site.url}/legal/${entry.slug}/hi`;
-    const alternates = entry.hi ? { languages: { "en-IN": en, "hi-IN": hi } } : undefined;
+  const paths = sitePaths();
+  return paths.flatMap((path) => {
+    const languages = { "hi-IN": absUrl(localePath("hi", path)), "en-IN": absUrl(localePath("en", path)) };
     return [
-      { url: en, lastModified: entry.lastUpdated, alternates },
-      ...(entry.hi ? [{ url: hi, lastModified: entry.lastUpdated, alternates }] : []),
+      { url: languages["hi-IN"], lastModified: brand.contentUpdated, alternates: { languages }, priority: path === "/" ? 1 : 0.8 },
+      { url: languages["en-IN"], lastModified: brand.contentUpdated, alternates: { languages }, priority: path === "/" ? 0.9 : 0.7 },
     ];
   });
-  const features = featurePages.map((f) => ({
-    url: `${site.url}/features/${f.slug}`,
-    lastModified: site.contentUpdated,
-    priority: 0.8,
-  }));
-  return [
-    { url: site.url, lastModified: site.contentUpdated, priority: 1 },
-    ...features,
-    { url: `${site.url}/contact`, lastModified: site.contentUpdated },
-    { url: `${site.url}/legal`, lastModified: site.contentUpdated },
-    ...legal,
-  ];
 }

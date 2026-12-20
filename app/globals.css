@@ -1,503 +1,9 @@
 @import "tailwindcss";
 
-/* Metric-matched fallbacks for the local Inter/Archivo faces (app/layout.tsx) —
-   the exact values next/font/google generated, so swap-time layout and any
-   character outside the font files render as before. */
-@font-face {
-  font-family: "Inter Fallback";
-  src: local(Arial);
-  ascent-override: 90.44%;
-  descent-override: 22.52%;
-  line-gap-override: 0%;
-  size-adjust: 107.12%;
-}
-@font-face {
-  font-family: "Archivo Fallback";
-  src: local(Arial);
-  ascent-override: 88.96%;
-  descent-override: 21.28%;
-  line-gap-override: 0%;
-  size-adjust: 98.7%;
-}
-
-/* Design tokens — mirror the Flutter app's AppTheme (lib/core/theme/app_theme.dart). */
-@theme {
-  --color-ink: #0b0c10;
-  --color-surface: #13151b;
-  --color-card: #1a1d26;
-  --color-line: #1e222d;
-  --color-line-strong: #2a2f3d;
-  --color-lime: #b5f63d;
-  --color-lime-deep: #8fd11a;
-  /* exact lime of the generated CTA artwork, so it blends without a seam */
-  --color-lime-scene: #b4fa38;
-  --color-beige: #f3e3c3;
-  --color-text: #ffffff;
-  --color-muted: #94a3b8;
-  --color-active: #10b981;
-  --color-due: #f59e0b;
-  --color-overdue: #ef4444;
-
-  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
-  --font-display: var(--font-archivo), var(--font-inter), ui-sans-serif, system-ui, sans-serif;
-  --font-deva: var(--font-hind), var(--font-inter), ui-sans-serif, system-ui, sans-serif;
-
-  --animate-marquee: marquee 38s linear infinite;
-  --animate-float: float 7s ease-in-out infinite;
-
-  @keyframes marquee {
-    from { transform: translateX(0); }
-    to { transform: translateX(-50%); }
-  }
-  @keyframes float {
-    0%, 100% { transform: translateY(0); }
-    50% { transform: translateY(-10px); }
-  }
-}
-
-:root {
-  color-scheme: dark;
-}
-
-html {
-  background: var(--color-ink);
-  scroll-behavior: smooth;
-}
-
-body {
-  background: var(--color-ink);
-  color: var(--color-text);
-  font-family: var(--font-sans);
-  -webkit-font-smoothing: antialiased;
-  overflow-x: clip;
-}
-
-::selection {
-  background: var(--color-lime);
-  color: var(--color-ink);
-}
-
-:focus-visible {
-  outline: 2px solid var(--color-lime);
-  outline-offset: 3px;
-  border-radius: 6px;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  html { scroll-behavior: auto; }
-  *, *::before, *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-  }
-}
-
-@utility font-wide {
-  font-family: var(--font-display);
-  font-stretch: 125%;
-  font-variation-settings: "wdth" 125;
-}
-
-/* Fine grid used behind hero/sections — pure CSS, no image request. */
-@utility bg-grid {
-  background-image:
-    linear-gradient(to right, rgb(255 255 255 / 0.035) 1px, transparent 1px),
-    linear-gradient(to bottom, rgb(255 255 255 / 0.035) 1px, transparent 1px);
-  background-size: 56px 56px;
-}
-
-/* Weight-plate rings: concentric circles drawn with gradients. */
-@utility bg-plate {
-  background: repeating-radial-gradient(
-    circle at center,
-    transparent 0 38px,
-    color-mix(in oklab, var(--color-lime) 8%, transparent) 38px 39px
-  );
-}
-
-/*
- * Scene masks — dissolve photo edges into the page so images never read as
- * boxes. Two gradients are intersected: one horizontal, one vertical.
- */
-@utility scene-fade-l {
-  /* image sits on the right; its left edge and top/bottom dissolve */
-  mask-image:
-    linear-gradient(to right, transparent 0%, #000 42%),
-    linear-gradient(to bottom, transparent 0%, #000 16%, #000 80%, transparent 100%);
-  mask-composite: intersect;
-  -webkit-mask-composite: source-in;
-}
-
-@utility scene-fade-r {
-  /* image sits on the left; its right edge and top/bottom dissolve */
-  mask-image:
-    linear-gradient(to left, transparent 0%, #000 42%),
-    linear-gradient(to bottom, transparent 0%, #000 16%, #000 80%, transparent 100%);
-  mask-composite: intersect;
-  -webkit-mask-composite: source-in;
-}
-
-@utility scene-fade-y {
-  /* full-bleed image; only top and bottom dissolve */
-  mask-image: linear-gradient(to bottom, transparent 0%, #000 14%, #000 78%, transparent 100%);
-}
-
-@utility scene-fade-b {
-  /* stacked (mobile) image above text; soft top, long bottom fade */
-  mask-image: linear-gradient(to bottom, transparent 0%, #000 10%, #000 55%, transparent 100%);
-}
-
-@utility scene-vignette {
-  /* square/4:3 scenes dissolving on every side */
-  mask-image: radial-gradient(ellipse 50% 50% at 50% 46%, #000 52%, transparent 100%);
-}
-
-/*
- * ───────────── Motion ─────────────
- * CSS only (no JS, no library): load-in for the hero, scroll-driven reveals
- * (animation-timeline: view()) and small mascot loops. Only transform and
- * opacity are animated. Everything is opt-in behind prefers-reduced-motion:
- * no-preference; browsers without scroll timelines simply show the final,
- * static state.
- */
-@keyframes rise {
-  from { opacity: 0; transform: translateY(32px); }
-  to { opacity: 1; transform: none; }
-}
-@keyframes rise-soft {
-  from { transform: translateY(24px); }
-  to { transform: none; }
-}
-@keyframes kenburns {
-  from { transform: scale(1.08); }
-  to { transform: scale(1); }
-}
-@keyframes drift {
-  from { transform: translateY(-3%) scale(1.08); }
-  to { transform: translateY(3%) scale(1.08); }
-}
-@keyframes punch-in {
-  from { opacity: 0; transform: translate(35%, 12%) scale(0.5) rotate(10deg); }
-  55% { opacity: 1; }
-  80% { transform: translate(-3%, 0) scale(1.06) rotate(-2deg); }
-  to { opacity: 1; transform: none; }
-}
-@keyframes peek-up {
-  from { transform: translateY(100%); }
-  to { transform: none; }
-}
-@keyframes pop-in {
-  from { opacity: 0; transform: translateY(20%) scale(0.6); }
-  70% { opacity: 1; transform: translateY(-4%) scale(1.05); }
-  to { opacity: 1; transform: none; }
-}
-@keyframes jump {
-  0%, 100% { transform: translateY(0) scale(1, 1); }
-  12% { transform: translateY(0) scale(1.04, 0.95); }
-  45% { transform: translateY(-14%) scale(0.98, 1.03); }
-  78% { transform: translateY(0) scale(1.03, 0.97); }
-}
-/*
- * Celebration burst (firecracker style): quiet until the jump peaks
- * (≈ 40–45% of the 1.6 s cycle), then a flash and sparks flying outward along
- * their own angle (--rot), growing then shrinking away. Quiet again after.
- */
-@keyframes burst-spark {
-  0%, 40% { opacity: 0; transform: translate(-50%, -50%) rotate(var(--rot)) translateY(0) scale(0); }
-  43% { opacity: 1; transform: translate(-50%, -50%) rotate(var(--rot)) translateY(calc(var(--dist) * -0.35)) scale(1.15); }
-  56% { opacity: 1; transform: translate(-50%, -50%) rotate(var(--rot)) translateY(calc(var(--dist) * -0.9)) scale(0.9) rotate(45deg); }
-  68%, 100% { opacity: 0; transform: translate(-50%, -50%) rotate(var(--rot)) translateY(calc(var(--dist) * -1.1)) scale(0) rotate(90deg); }
-}
-@keyframes burst-flash {
-  0%, 39% { opacity: 0; transform: translate(-50%, -50%) scale(0); }
-  42% { opacity: 0.9; transform: translate(-50%, -50%) scale(1); }
-  54%, 100% { opacity: 0; transform: translate(-50%, -50%) scale(1.6); }
-}
-@keyframes frame-a {
-  0%, 49.99% { opacity: 1; }
-  50%, 100% { opacity: 0; }
-}
-@keyframes frame-b {
-  0%, 49.99% { opacity: 0; }
-  50%, 100% { opacity: 1; }
-}
-@keyframes run-bob {
-  /* one bounce per step; frames swap every 0.21s */
-  0%, 100% { transform: translateY(0) rotate(-1.5deg); }
-  50% { transform: translateY(-9%) rotate(1.5deg); }
-}
-@keyframes run-across {
-  from { transform: translateX(0); }
-  to { transform: translateX(calc(100vw - 5.5rem)); }
-}
-@keyframes grow-x {
-  from { transform: scaleX(0); }
-  to { transform: scaleX(1); }
-}
-
-/* 4-point celebration star */
-.sparkle-star {
-  clip-path: polygon(50% 0, 61% 39%, 100% 50%, 61% 61%, 50% 100%, 39% 61%, 0 50%, 39% 39%);
-}
-/* Burst pieces only exist while animating. */
-.burst-spark, .burst-flash { opacity: 0; }
-.burst-flash {
-  background: radial-gradient(circle, rgb(255 255 255 / 0.95) 0%, color-mix(in oklab, var(--color-lime) 55%, transparent) 35%, transparent 70%);
-}
-
-/* Second animation frame is hidden unless motion is allowed. */
-.frame-b { opacity: 0; }
-/* The scroll runner only exists where scroll timelines are supported. */
-.run-track { display: none; }
-
-@media (prefers-reduced-motion: no-preference) {
-  .motion-rise { animation: rise 0.8s cubic-bezier(0.2, 0.7, 0.2, 1) both; animation-delay: var(--d, 0ms); }
-  .motion-rise-soft { animation: rise-soft 0.9s cubic-bezier(0.2, 0.7, 0.2, 1) both; animation-delay: var(--d, 0ms); }
-  .motion-kenburns { animation: kenburns 2.2s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
-
-  .frame-a { animation: frame-a var(--frame-dur, 1s) infinite; }
-  .frame-b { animation: frame-b var(--frame-dur, 1s) infinite; }
-  .dl-sway { animation: dl-sway 2.6s ease-in-out infinite; transform-origin: 70% 100%; }
-  .motion-jump { animation: jump 1.6s cubic-bezier(0.3, 0.6, 0.3, 1) infinite; transform-origin: 50% 100%; }
-  /* same 1.6 s clock as .motion-jump so the burst lands on every jump peak */
-  .burst-spark { animation: burst-spark 1.6s cubic-bezier(0.25, 1, 0.5, 1) infinite; animation-delay: var(--lag, 0ms); }
-  .burst-flash { animation: burst-flash 1.6s ease-out infinite; }
-  .motion-run-bob { animation: run-bob 0.21s ease-in-out infinite; }
-
-  @supports (animation-timeline: view()) {
-    .reveal {
-      animation: rise linear both;
-      animation-timeline: view();
-      animation-range: entry calc(var(--i, 0) * 6%) entry calc(65% + var(--i, 0) * 6%);
-    }
-    .parallax {
-      animation: drift linear both;
-      animation-timeline: view();
-      animation-range: cover 0% cover 100%;
-    }
-    .punch-in {
-      animation: punch-in linear both;
-      animation-timeline: view();
-      animation-range: entry 5% cover 42%;
-    }
-    .peek-up {
-      animation: peek-up linear both;
-      animation-timeline: view();
-      animation-range: entry 30% cover 45%;
-    }
-    .pop-in {
-      animation: pop-in linear both;
-      animation-timeline: view();
-      animation-range: entry 10% entry 90%;
-    }
-    .run-track { display: block; }
-    .run-progress {
-      animation: run-across linear both;
-      animation-timeline: scroll(root);
-    }
-    .run-fill {
-      animation: grow-x linear both;
-      animation-timeline: scroll(root);
-      transform-origin: 0 50%;
-    }
-  }
-}
-
-/*
- * ───────────── Apple-style parallax ─────────────
- * 1) Hero depth: as the hero scrolls away, the copy rises and fades fastest,
- *    the phone rises a bit slower, the background art zooms in slowest.
- * 2) Showcase: a tall section (view timeline --showcase) with a sticky stage;
- *    the phone untilts into place, the mascot drifts at a slower depth, and
- *    three chapters + callouts take turns. Static fallback otherwise.
- */
-.showcase { view-timeline-name: --showcase; }
-.showcase-stage { perspective: 1400px; }
-.sc-chip { opacity: 0; }
-
-@keyframes depth-copy {
-  to { opacity: 0; transform: translateY(-22vh) scale(0.96); }
-}
-@keyframes depth-phone {
-  to { transform: translateY(-12vh); }
-}
-@keyframes depth-bg {
-  to { transform: translateY(8vh) scale(1.12); }
-}
-@keyframes sc-phone {
-  from { opacity: 0.35; transform: translateY(22%) scale(0.72) rotateX(32deg); }
-  to { opacity: 1; transform: none; }
-}
-@keyframes sc-glow {
-  from { opacity: 0; transform: translate(-50%, -50%) scale(0.4); }
-  to { opacity: 1; transform: translate(-50%, -50%) scale(1); }
-}
-@keyframes sc-mascot {
-  from { transform: translate(18%, 14%); opacity: 0; }
-  30% { opacity: 0.9; }
-  to { transform: translate(0, -10%); opacity: 0.9; }
-}
-@keyframes sc-title {
-  from { opacity: 0; transform: translateY(40px); }
-  to { opacity: 1; transform: none; }
-}
-@keyframes sc-in-out {
-  0% { opacity: 0; transform: translateY(48px); filter: blur(6px); }
-  22%, 78% { opacity: 1; transform: none; filter: blur(0); }
-  100% { opacity: 0; transform: translateY(-48px); filter: blur(6px); }
-}
-@keyframes sc-in-stay {
-  0% { opacity: 0; transform: translateY(48px); filter: blur(6px); }
-  30%, 100% { opacity: 1; transform: none; filter: blur(0); }
-}
-@keyframes sc-chip-in-out {
-  0% { opacity: 0; transform: scale(0.7) translateY(20px); }
-  22%, 78% { opacity: 1; transform: none; }
-  100% { opacity: 0; transform: scale(0.9) translateY(-16px); }
-}
-@keyframes sc-chip-in-stay {
-  0% { opacity: 0; transform: scale(0.7) translateY(20px); }
-  30%, 100% { opacity: 1; transform: none; }
-}
-
-
-/* Download finale — pinned, lime; reuses the finale keyframes */
-.dl { view-timeline-name: --dl; }
-@keyframes dl-duo {
-  from { opacity: 0; transform: translateX(-45%) rotate(-6deg); }
-  to { opacity: 1; transform: none; }
-}
-@keyframes dl-scene {
-  from { opacity: 0; transform: translateX(35%) scale(0.9); }
-  to { opacity: 1; transform: none; }
-}
-@keyframes dl-sway {
-  /* the flexing lion rocks gently left–right */
-  0%, 100% { transform: translateX(-1.2%) rotate(-1.4deg); }
-  50% { transform: translateX(1.2%) rotate(1.4deg); }
-}
-
-/* Finale ("That's it. You're ready.") — pinned, full-height */
-.finale { view-timeline-name: --finale; }
-@keyframes fn-mascot {
-  from { opacity: 0; transform: translateY(45%) scale(0.6); }
-  to { opacity: 1; transform: none; }
-}
-@keyframes fn-line1 {
-  from { opacity: 0; transform: translateX(-35%) scale(0.9); filter: blur(10px); }
-  to { opacity: 1; transform: none; filter: blur(0); }
-}
-@keyframes fn-line2 {
-  from { opacity: 0; transform: translateX(35%) scale(0.9); filter: blur(10px); }
-  to { opacity: 1; transform: none; filter: blur(0); }
-}
-@keyframes fn-logo {
-  from { opacity: 0; transform: translateY(30%) scale(0.6) rotate(-14deg); }
-  to { transform: none; }
-}
-@keyframes fn-cta {
-  from { opacity: 0; transform: translateX(30%); }
-  to { opacity: 1; transform: none; }
-}
-@keyframes fn-glow {
-  from { opacity: 0; transform: translate(-50%, -50%) scale(0.3); }
-  to { opacity: 1; transform: translate(-50%, -50%) scale(1); }
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  @supports (animation-timeline: view()) {
-    /* 1) hero depth */
-    .depth-copy, .depth-phone, .depth-bg {
-      animation-timeline: scroll(root);
-      animation-range: 0 90vh;
-      animation-fill-mode: both;
-      animation-timing-function: linear;
-    }
-    .depth-copy { animation-name: depth-copy; }
-    .depth-phone { animation-name: depth-phone; }
-    .depth-bg { animation-name: depth-bg; transform-origin: 70% 40%; }
-
-    /* download finale */
-    .dl { height: 260vh; }
-    .dl-stage { position: sticky; top: 0; }
-    .dl-line1, .dl-line2, .dl-duo, .dl-scene, .dl-cta {
-      animation-timeline: --dl;
-      animation-fill-mode: both;
-      animation-timing-function: linear;
-    }
-    .dl-line1 { animation-name: fn-line1; animation-range: entry 55% contain 25%; }
-    .dl-scene { animation-name: dl-scene; animation-range: entry 45% contain 25%; }
-    .dl-duo { animation-name: dl-duo; animation-range: contain 10% contain 40%; }
-    .dl-line2 { animation-name: fn-line2; animation-range: contain 20% contain 50%; }
-    .dl-cta { animation-name: fn-cta; animation-range: contain 40% contain 65%; }
-
-    /* finale */
-    .finale { height: 280vh; }
-    .finale-stage { position: sticky; top: 0; }
-    .fn-mascot, .fn-line1, .fn-line2, .fn-logo, .fn-cta, .fn-glow {
-      animation-timeline: --finale;
-      animation-fill-mode: both;
-      animation-timing-function: linear;
-    }
-    .fn-glow { animation-name: fn-glow; animation-range: entry 30% contain 20%; }
-    .fn-mascot { animation-name: fn-mascot; animation-range: entry 35% contain 25%; }
-    .fn-line1 { animation-name: fn-line1; animation-range: entry 70% contain 35%; }
-    .fn-line2 { animation-name: fn-line2; animation-range: contain 20% contain 50%; }
-    .fn-logo { animation-name: fn-logo; animation-range: contain 35% contain 62%; }
-    .fn-cta { animation-name: fn-cta; animation-range: contain 45% contain 72%; }
-
-    /* 2) pinned showcase */
-    .showcase { height: 340vh; }
-    .showcase-stage { position: sticky; top: 0; height: 100dvh; }
-    .sc-glow, .sc-phone, .sc-mascot, .sc-title, .sc-cap, .sc-chip {
-      animation-timeline: --showcase;
-      animation-fill-mode: both;
-      animation-timing-function: linear;
-    }
-    .sc-glow { animation-name: sc-glow; animation-range: entry 40% contain 25%; }
-    .sc-phone { animation-name: sc-phone; animation-range: entry 30% contain 22%; }
-    .sc-mascot { animation-name: sc-mascot; animation-range: entry 60% exit 0%; }
-    .sc-title { animation-name: sc-title; animation-range: entry 50% contain 8%; }
-
-    .sc-caps { position: relative; height: 11rem; }
-    .sc-cap {
-      position: absolute;
-      inset: 0 0 auto 0;
-      animation-name: sc-in-out;
-      animation-range:
-        contain calc(14% + var(--n) * 28%)
-        contain calc(42% + var(--n) * 28%);
-    }
-    .sc-cap:last-child {
-      animation-name: sc-in-stay;
-      animation-range: contain 70% contain 90%;
-    }
-    .sc-chip {
-      animation-name: sc-chip-in-out;
-      animation-range:
-        contain calc(16% + var(--n) * 28%)
-        contain calc(42% + var(--n) * 28%);
-    }
-    .sc-chip:last-of-type {
-      animation-name: sc-chip-in-stay;
-      animation-range: contain 72% contain 90%;
-    }
-  }
-}
-
-/* No scroll timelines or reduced motion: everything visible, no pinning. */
-@media (prefers-reduced-motion: reduce) {
-  .sc-chip { opacity: 1; }
-}
-
-/* Legal document typography */
-.legal h2 {
-  scroll-margin-top: 6rem;
-}
-
 /* ==========================================================================
- * Ramdoot devotional theme — docs/ramdoot-devotional-kit/.../DESIGN.md §2.
- * Lives beside the kit's dark tokens until M2 moves the pages over.
- * Name clashes with kit tokens (ink, muted, line) carry an `rd-` prefix:
+ * Ramdoot devotional theme: docs/ramdoot-devotional-kit/.../DESIGN.md §2 and
+ * docs/portal/02-DESIGN.md. Light only (cream paper).
+ * Three DESIGN names carry an `rd-` prefix for historical reasons:
  *   DESIGN `ink` → rd-ink · `ink-2` → rd-ink-2 · `muted` → rd-muted · `line` → rd-line
  * Everything else uses the DESIGN.md name as-is (bg-sindoor, text-maroon, …).
  * ========================================================================== */
@@ -529,7 +35,7 @@ body {
   /* selected-state tint used by package / amount / slot pickers */
   --color-peach: #fff6ec;
 
-  /* shadcn/ui semantic names, mapped to the Ramdoot palette (no `card` — the kit owns it) */
+  /* shadcn/ui semantic names, mapped to the Ramdoot palette */
   --color-background: #fbf4e8;
   --color-foreground: #2b1a10;
   --color-primary: #d9531e;
@@ -546,7 +52,7 @@ body {
 
   --font-head: var(--font-noto-serif-deva), var(--font-tiro), serif;
   --font-sacred: var(--font-tiro), var(--font-noto-serif-deva), serif;
-  --font-body: var(--font-mukta), var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-body: var(--font-mukta), ui-sans-serif, system-ui, sans-serif;
 
   --animate-ticker: ticker 40s linear infinite;
   --animate-live-dot: live-dot 1.6s ease-in-out infinite;
@@ -576,9 +82,10 @@ body {
 .rd-root :focus-visible {
   outline-color: var(--color-sindoor);
 }
-/* Font-size control (A− / A+, §7): three steps, set on .rd-root via data-text-size. */
-.rd-root[data-text-size="lg"] { font-size: 112.5%; }
-.rd-root[data-text-size="xl"] { font-size: 125%; }
+/* Text size (A− / A+, §7; TextSizeControl): three steps, set on <html> via data-text-size.
+   Most type is in px, so the page content is zoomed (it reflows; header and tab bar stay put). */
+html[data-text-size="lg"] .rd-root > main { zoom: 1.125; }
+html[data-text-size="xl"] .rd-root > main { zoom: 1.25; }
 
 @utility rd-card {
   background: var(--color-paper);
@@ -623,4 +130,29 @@ body {
 }
 @media (prefers-reduced-motion: reduce) {
   .rd-ticker-track { animation: none !important; transform: none !important; }
+}
+
+html {
+  background: var(--color-cream);
+  scroll-behavior: smooth;
+}
+
+body {
+  overflow-x: clip;
+  -webkit-font-smoothing: antialiased;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-sindoor-dark);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+/* Reduced motion: no smooth scroll, every animation ends at once (DESIGN §9). */
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
 }

@@ -5,7 +5,7 @@ import { Mukta, Noto_Serif_Devanagari, Tiro_Devanagari_Hindi } from "next/font/g
  * serves them from our own origin — no request to Google at runtime (CSP font-src 'self').
  * Only the devanagari + latin subsets: ₹ (U+20B9) is inside Google's devanagari range,
  * so no latin-ext file is pulled in.
- * Applied by components/ramdoot/shell.tsx, so only Ramdoot pages preload them.
+ * Applied on <html> by app/layout.tsx.
  */
 
 export const notoSerifDeva = Noto_Serif_Devanagari({

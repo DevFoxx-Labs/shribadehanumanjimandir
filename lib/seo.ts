@@ -1,40 +1,34 @@
 import type { Metadata } from "next";
-import { site } from "@/config/site";
+import { localeAlternates, localePath, ogLocale, type Locale } from "@/lib/i18n";
+import { brand } from "@/lib/site";
 
 type PageMetaInput = {
+  locale: Locale;
+  /** Path without the locale prefix, e.g. "/darshan". The English URL is derived ("/en/darshan"). */
+  path: string;
+  /** Page title without the brand; omit on the home page to use the brand's SEO title. */
   title?: string;
   description: string;
-  /** Path of this page, e.g. "/legal/terms". Used for canonical + og:url. */
-  path: string;
-  locale?: "en_IN" | "hi_IN";
-  /** Language versions of this page: { "en-IN": "/x", "hi-IN": "/x/hi" }. */
-  languages?: Record<string, string>;
-  /** Fallback version for hreflang x-default (defaults to the en-IN path). */
-  xDefault?: string;
 };
 
 /**
- * One place that builds per-page metadata, so every page gets its own
- * canonical, og:url, og:title/description and hreflang set (incl. x-default).
- * The OG image comes from app/opengraph-image.jpg (file convention).
+ * One place that builds per-page metadata: own canonical, og:url (= canonical), title,
+ * description, hreflang hi-IN / en-IN / x-default (Hindi), og:locale. Never set
+ * openGraph.url in a layout: every page passes its own path here.
  */
-export function pageMeta({ title, description, path, locale = "en_IN", languages, xDefault }: PageMetaInput): Metadata {
-  const fullTitle = title ? `${title} · ${site.name}` : site.seoTitle;
+export function pageMeta({ locale, path, title, description }: PageMetaInput): Metadata {
+  // `absolute` so English pages carry the English brand name (the root template is Hindi).
+  const fullTitle = title ? `${title} · ${brand.name[locale]}` : brand.seo.title[locale];
   return {
-    ...(title ? { title } : {}),
+    title: { absolute: fullTitle },
     description,
-    alternates: {
-      canonical: path,
-      ...(languages
-        ? { languages: { ...languages, "x-default": xDefault ?? languages["en-IN"] ?? path } }
-        : {}),
-    },
+    alternates: localeAlternates(locale, path),
     openGraph: {
       type: "website",
-      siteName: site.name,
-      locale,
-      alternateLocale: locale === "en_IN" ? ["hi_IN"] : ["en_IN"],
-      url: path,
+      siteName: brand.name[locale],
+      locale: ogLocale[locale],
+      alternateLocale: [ogLocale[locale === "hi" ? "en" : "hi"]],
+      url: localePath(locale, path),
       title: fullTitle,
       description,
     },
@@ -42,7 +36,7 @@ export function pageMeta({ title, description, path, locale = "en_IN", languages
   };
 }
 
-/** Absolute URL for structured data. */
+/** Absolute URL for structured data, sitemap and llms.txt. */
 export function absUrl(path = "/"): string {
-  return `${site.url}${path === "/" ? "" : path}`;
+  return `${brand.url}${path === "/" ? "" : path}`;
 }

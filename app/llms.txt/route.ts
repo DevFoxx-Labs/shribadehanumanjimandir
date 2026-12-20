@@ -1,22 +1,20 @@
-import { site } from "@/config/site";
-import { featurePages } from "@/content/features";
-import { legalRegistry } from "@/content/legal";
+import { localePath } from "@/lib/i18n";
+import { sitePaths } from "@/lib/page-index";
+import { absUrl } from "@/lib/seo";
+import { brand } from "@/lib/site";
 
-/** Plain-text site summary for AI assistants (llms.txt convention). Static. */
+/** Plain-text site summary for AI assistants (llms.txt convention). Static; lists built pages only. */
 export function GET() {
+  const paths = sitePaths();
   const lines = [
-    `# ${site.name}`,
+    `# ${brand.name.en} ${brand.tagline.en}`,
     "",
-    `> ${site.seoDescription}`,
+    `> ${brand.seo.description.en}`,
     "",
-    "GymYardHQ is an Android app for gym owners and staff in India. It stores data on the phone (offline-first), has no ads or trackers, costs nothing and works in English and Hindi. Members pay the gym directly by UPI; the app does not process payments.",
+    `Hindi is the default language (${absUrl("/")}); English pages live under ${absUrl("/en")}.`,
     "",
-    "## Features",
-    ...featurePages.map((f) => `- [${f.eyebrow}](${site.url}/features/${f.slug}): ${f.description}`),
-    "",
-    "## Legal and support",
-    ...legalRegistry.map((e) => `- [${e.en.title}](${site.url}/legal/${e.slug}): ${e.en.summary}`),
-    `- [Contact & Grievance Officer](${site.url}/contact)`,
+    "## Pages",
+    ...paths.map((p) => `- ${absUrl(localePath("hi", p))} (English: ${absUrl(localePath("en", p))})`),
     "",
   ];
   return new Response(lines.join("\n"), {

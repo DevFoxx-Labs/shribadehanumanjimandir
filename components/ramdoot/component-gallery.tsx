@@ -1,4 +1,4 @@
-import { FireIcon, InformationCircleIcon, Sun03Icon } from "@hugeicons/core-free-icons";
+import { Clock01Icon, FireIcon, HelpCircleIcon, InformationCircleIcon, Sun03Icon } from "@hugeicons/core-free-icons";
 import type { ReactNode } from "react";
 import { Icon } from "@/components/icon";
 import { AudioBar } from "@/components/ramdoot/audio-bar";
@@ -14,17 +14,22 @@ import { Footer } from "@/components/ramdoot/footer";
 import { Gallery } from "@/components/ramdoot/gallery";
 import { Header } from "@/components/ramdoot/header";
 import { LivePlayer } from "@/components/ramdoot/live-player";
-import { PathCounter } from "@/components/ramdoot/path-counter";
+import { OrnateHeading } from "@/components/ramdoot/ornate-heading";
+import { CtaBand, PanelCard, SectionNav, TickList } from "@/components/ramdoot/page-blocks";
+import { counterPresets, PathCounter } from "@/components/ramdoot/path-counter";
 import { RamDarbarBand } from "@/components/ramdoot/ram-darbar-band";
 import { SectionHeading } from "@/components/ramdoot/section-heading";
 import { SevaCard } from "@/components/ramdoot/seva-card";
+import { TempleNow } from "@/components/ramdoot/temple-now";
+import { TextSizeControl } from "@/components/ramdoot/text-size-control";
 import { TimingCard } from "@/components/ramdoot/timing-card";
 import { TodayCard } from "@/components/ramdoot/today-card";
 import { TopStrip } from "@/components/ramdoot/top-strip";
 import { HowToReach, MapCard } from "@/components/ramdoot/visit";
 import { VerseCard } from "@/components/ramdoot/verse-card";
 import { WhatsAppBand, WhatsAppFab } from "@/components/ramdoot/whatsapp";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { planDarshan } from "@/content/temple/home";
 import {
   demoArticles,
   demoAudio,
@@ -46,7 +51,7 @@ import {
 } from "@/content/ramdoot/demo";
 import { formatINR } from "@/lib/format";
 import { getMessages, type Locale, type Localized } from "@/lib/i18n";
-import type { RouteKey } from "@/lib/routes";
+import { footerColumns } from "@/lib/routes";
 import { brand } from "@/lib/site";
 import { cn } from "@/lib/utils";
 
@@ -101,23 +106,6 @@ const g = {
   primary: { hi: "पूरा दर्शन समय", en: "Full darshan timings" },
   outline: { hi: "पूरी गैलरी →", en: "Full gallery →" },
   sizes: { hi: "आकार: 34 / 42 / 52 px", en: "Sizes: 34 / 42 / 52 px" },
-  footerCols: {
-    darshan: [
-      { label: { hi: "दर्शन समय", en: "Darshan timings" }, route: "timings" },
-      { label: { hi: "आरती", en: "Aarti" }, route: "darshan" },
-      { label: { hi: "लाइव दर्शन", en: "Live darshan" }, route: "live" },
-    ],
-    path: [
-      { label: { hi: "हनुमान चालीसा", en: "Hanuman Chalisa" }, route: "path" },
-      { label: { hi: "बजरंग बाण", en: "Bajrang Baan" }, route: "path" },
-      { label: { hi: "सुंदरकांड", en: "Sundarkand" }, route: "path" },
-    ],
-    seva: [
-      { label: { hi: "पूजा बुकिंग", en: "Puja booking" }, route: "seva" },
-      { label: { hi: "दान", en: "Donate" }, route: "daan" },
-      { label: { hi: "संपर्क", en: "Contact" }, route: "contact" },
-    ],
-  } satisfies Record<string, { label: Localized<string>; route: RouteKey }[]>,
 };
 
 const L = <T,>(v: Localized<T>, l: Locale) => v[l];
@@ -151,13 +139,9 @@ export function ComponentGallery({ locale, path }: { locale: Locale; path: strin
   const aartiLabels = Object.fromEntries(demoSchedule.aarti.map((a) => [a.id, { label: a.label[locale], note: a.note[locale] }]));
   const qa = g.qa.map((q) => ({ id: q.id, icon: q.icon, label: q.label[locale] }));
   const trust = { name: brand.trust.legalName[locale], regNo: brand.trust.registrationNo[locale], has80G: brand.trust.has80G };
-  const columns = [
-    { title: m.footer.darshan, links: g.footerCols.darshan.map((l) => ({ label: l.label[locale], route: l.route })) },
-    { title: m.footer.path, links: g.footerCols.path.map((l) => ({ label: l.label[locale], route: l.route })) },
-    { title: m.footer.seva, links: g.footerCols.seva.map((l) => ({ label: l.label[locale], route: l.route })) },
-  ];
-  const donationsOn = brand.features.donations && !brand.trust.legalName.isPlaceholder;
-  const bookingOn = brand.features.sevaBooking && !brand.trust.legalName.isPlaceholder;
+  const columns = footerColumns(locale, m);
+  const donationsOn = brand.features.donations;
+  const bookingOn = brand.features.sevaBooking;
 
   return (
     <>
@@ -189,6 +173,17 @@ export function ComponentGallery({ locale, path }: { locale: Locale; path: strin
               <Button disabled>{m.comingSoon}</Button>
               <span className="rounded-full bg-whatsapp-deep p-1.5"><Button variant="white" size="sm">{m.whatsapp.join}</Button></span>
               <span className="text-[13px] text-rd-muted">{L(g.sizes, locale)}</span>
+            </div>
+          </Contain>
+        </Specimen>
+
+        <Specimen name="TextSizeControl (light · dark)" id="text-size" className="mt-10">
+          <Contain>
+            <div className="rd-card flex flex-wrap items-center gap-4 p-5">
+              <TextSizeControl label={m.reader.textSize} smaller={m.reader.smaller} larger={m.reader.larger} />
+              <span className="rounded-full bg-maroon p-2">
+                <TextSizeControl label={m.reader.textSize} smaller={m.reader.smaller} larger={m.reader.larger} tone="dark" />
+              </span>
             </div>
           </Contain>
         </Specimen>
@@ -282,6 +277,7 @@ export function ComponentGallery({ locale, path }: { locale: Locale; path: strin
                 <AudioBar title={L(g.audioTitle, locale)} position={L(g.audioPos, locale)} elapsed="1:42" duration="9:40" progress={0.18} repeat={11} m={m} />
                 <p className="text-[12.5px] text-rd-muted">{m.audio.demoNote}</p>
                 <PathCounter goal={11} initial={3} m={m} />
+                <PathCounter goal={108} initial={40} m={m} presets={counterPresets} goalLabel={locale === "hi" ? "लक्ष्य" : "Goal"} />
               </div>
             </div>
           </Contain>
@@ -358,6 +354,33 @@ export function ComponentGallery({ locale, path }: { locale: Locale; path: strin
               ))}
             </div>
           </Section>
+        </Specimen>
+
+        <Specimen name="OrnateHeading (light · dark) · SectionNav · PanelCard · TickList (tick · cross) · TempleNow (compact · detailed) · CtaBand" id="page-blocks" className="mt-14">
+          <Contain>
+            <OrnateHeading title={L(planDarshan.title, locale)} lead={L(planDarshan.festivalNote, locale)} />
+            <div className="mt-6 rounded-[22px] bg-maroon py-6">
+              <OrnateHeading title={L(planDarshan.title, locale)} tone="dark" />
+            </div>
+          </Contain>
+          <SectionNav label="SectionNav" items={[{ id: "page-blocks", label: m.nav.darshan, icon: Clock01Icon }, { id: "faq", label: m.nav.faq, icon: HelpCircleIcon }]} />
+          <Contain>
+            <div className="mt-6 grid gap-5 lg:grid-cols-2">
+              <PanelCard icon={Clock01Icon} title={L(planDarshan.timingsTitle, locale)}>
+                <TempleNow locale={locale} labels={planDarshan.status} />
+                <div className="mt-4 grid gap-4 sm:grid-cols-2">
+                  <TickList items={[L(planDarshan.bestTime[0], locale), L(planDarshan.bestTime[1], locale)]} />
+                  <TickList tone="cross" items={[L(planDarshan.festivalNote, locale)]} />
+                </div>
+              </PanelCard>
+              <div className="rd-card p-5">
+                <TempleNow locale={locale} labels={planDarshan.status} detailed />
+              </div>
+            </div>
+          </Contain>
+          <CtaBand icon={Clock01Icon} title={L(planDarshan.title, locale)} lead={L(planDarshan.festivalNote, locale)}>
+            <a href="#page-blocks" className={buttonVariants({ variant: "gold", size: "lg" })}>{m.nav.darshan}</a>
+          </CtaBand>
         </Specimen>
 
         <Specimen name="FAQ · WhatsAppBand" id="faq" className="mt-14">

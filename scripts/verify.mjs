@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 /**
- * Smoke + guard checks against a running build (no extra dependencies).
- *   pnpm build && pnpm start -p 3417   # in one terminal
+ * Smoke + guard checks against a running production build (no extra dependencies).
+ *   SITE_URL=https://example.invalid NEXT_DIST_DIR=.next-verify pnpm build
+ *   SITE_URL=https://example.invalid NEXT_DIST_DIR=.next-verify pnpm start -p 3417
  *   BASE_URL=http://localhost:3417 pnpm verify
  *
- * Covers: every public/legal route renders, Hindi notices exist, unknown
- * slugs 404, Play Console short links redirect, security headers present,
- * no cookies set, and no third-party script/style/font/iframe on any page
- * (no tracker can load before consent because none is allowed at all).
+ * Covers: every public page renders in Hindi and English, language + SEO tags, unknown URLs
+ * and dev pages 404, security headers, no cookies, no third-party script/style/iframe outside
+ * the per-route allowlist, metadata files, and image-size guards.
  */
 const BASE = (process.env.BASE_URL ?? "http://localhost:3417").replace(/\/+$/, "");
 let failures = 0;
@@ -24,79 +24,154 @@ async function get(path, init) {
   return fetch(`${BASE}${path}`, { redirect: "manual", ...init });
 }
 
-const pages = [
-  "/",
-  "/features/gym-fee-reminders",
-  "/features/upi-gym-billing",
-  "/features/gym-receipt-app",
-  "/features/gym-member-management",
-  "/legal",
-  "/legal/privacy-policy",
-  "/legal/privacy-policy/hi",
-  "/legal/terms",
-  "/legal/data-deletion",
-  "/legal/data-deletion/hi",
-  "/legal/cookie-policy",
-  "/contact",
+/** Public pages: [hindi path, english path]. Add each page here when its route is flipped to ready. */
+const pagePairs = [
+  ["/", "/en"],
+  ["/parichay", "/en/parichay"],
+  ["/darshan", "/en/darshan"],
+  ["/seva", "/en/seva"],
+  ["/yatra", "/en/yatra"],
+  ["/gallery", "/en/gallery"],
+  ["/path", "/en/path"],
+  ["/path/hanuman-chalisa", "/en/path/hanuman-chalisa"],
+  ["/path/hanuman-aarti", "/en/path/hanuman-aarti"],
+  ["/ram-darbar", "/en/ram-darbar"],
+  ["/utsav", "/en/utsav"],
+  ["/utsav/hanuman-jayanti", "/en/utsav/hanuman-jayanti"],
+  ["/utsav/mangalvar-shanivar", "/en/utsav/mangalvar-shanivar"],
+  ["/lekh", "/en/lekh"],
+  ["/lekh/pehli-baar-darshan", "/en/lekh/pehli-baar-darshan"],
+  ["/prashn", "/en/prashn"],
+  ["/sampark", "/en/sampark"],
+  ["/legal", "/en/legal"],
+  ["/legal/privacy", "/en/legal/privacy"],
+  ["/legal/terms", "/en/legal/terms"],
+  ["/legal/cookies", "/en/legal/cookies"],
+  ["/legal/refund", "/en/legal/refund"],
+  ["/legal/grievance", "/en/legal/grievance"],
 ];
+const pages = pagePairs.flat();
+
+/**
+ * Third-party origins a route may load (DESIGN v2 §10, PRD §9). Empty: no page loads any.
+ * Plan D7 adds the payment gateway for /tokri/checkout; H5 the stream player for /live.
+ * Each entry: { route: RegExp, origins: string[] }.
+ */
+const thirdPartyAllowlist = [];
 
 const thirdParty = [
-  /<script[^>]+src="(?:https?:)?\/\/(?!localhost)/i,
-  /<link[^>]+href="(?:https?:)?\/\/(?!localhost)[^"]+"[^>]*rel="(?:stylesheet|preload|preconnect)"/i,
-  /<link[^>]+rel="(?:stylesheet|preload|preconnect|dns-prefetch)"[^>]*href="(?:https?:)?\/\/(?!localhost)/i,
-  /<iframe/i,
-  /googletagmanager|google-analytics|gtag\(|fbq\(|clarity\.ms|hotjar/i,
+  /<script[^>]+src="((?:https?:)?\/\/(?!localhost)[^"]+)"/gi,
+  /<link[^>]+href="((?:https?:)?\/\/(?!localhost)[^"]+)"[^>]*rel="(?:stylesheet|preload|preconnect|dns-prefetch)"/gi,
+  /<link[^>]+rel="(?:stylesheet|preload|preconnect|dns-prefetch)"[^>]*href="((?:https?:)?\/\/(?!localhost)[^"]+)"/gi,
+  /<iframe[^>]+src="([^"]+)"/gi,
 ];
+const trackers = /googletagmanager|google-analytics|gtag\(|fbq\(|clarity\.ms|hotjar/i;
+
+function disallowedThirdParty(path, html) {
+  const allowed = thirdPartyAllowlist.filter((a) => a.route.test(path)).flatMap((a) => a.origins);
+  const found = thirdParty.flatMap((re) => [...html.matchAll(re)].map((m) => m[1]));
+  return found.filter((url) => !allowed.some((origin) => url.replace(/^\/\//, "https://").startsWith(origin)));
+}
 
 console.log(`Verifying ${BASE}\n\nPages`);
+const htmlOf = {};
 for (const path of pages) {
   const res = await get(path);
   const html = await res.text();
+  htmlOf[path] = html;
   check(res.status === 200, `${path} → 200 (got ${res.status})`);
   check(!res.headers.get("set-cookie"), `${path} sets no cookie`);
-  check(!thirdParty.some((re) => re.test(html)), `${path} loads no third-party script/style/iframe`);
-  if (path.startsWith("/legal/")) {
-    check(/Version|संस्करण/.test(html) && /2026-\d\d-\d\d/.test(html), `${path} shows version + date`);
-  }
-  if (path.endsWith("/hi")) check(/lang="hi"/.test(html), `${path} is marked lang="hi"`);
+  const bad = disallowedThirdParty(path, html);
+  check(bad.length === 0, `${path} loads no third-party script/style/iframe outside the allowlist${bad.length ? ` (${bad.join(", ")})` : ""}`);
+  check(!trackers.test(html), `${path} has no tracker`);
 }
 
-console.log("\nSEO");
-for (const path of pages) {
-  const html = await (await get(path)).text();
-  const canonical = html.match(/<link rel="canonical" href="([^"]+)"/)?.[1] ?? "";
-  const ogUrl = html.match(/<meta property="og:url" content="([^"]+)"/)?.[1] ?? "";
-  check(Boolean(canonical) && canonical === ogUrl, `${path} og:url equals canonical`);
-  check((html.match(/<h1[\s>]/g) ?? []).length === 1, `${path} has exactly one <h1>`);
-  check(/<script type="application\/ld\+json">/.test(html), `${path} has JSON-LD`);
-}
-{
-  const hi = await (await get("/legal/privacy-policy/hi")).text();
-  check(/hrefLang="x-default"/.test(hi) && /og:locale" content="hi_IN"/.test(hi), "Hindi page: x-default hreflang + og:locale hi_IN");
-  const home = await (await get("/")).text();
-  check(/"MobileApplication"/.test(home) && /"Organization"/.test(home), "home has MobileApplication + Organization schema");
-  check((await get("/llms.txt")).status === 200, "/llms.txt → 200");
-  if (process.env.EXPECT_SITE_URL) {
-    const canonical = home.match(/<link rel="canonical" href="([^"]+)"/)?.[1] ?? "";
-    check(canonical.startsWith(process.env.EXPECT_SITE_URL), `canonical starts with EXPECT_SITE_URL (${canonical})`);
+console.log("\nLanguage and SEO");
+for (const [hi, en] of pagePairs) {
+  for (const [path, locale] of [[hi, "hi"], [en, "en"]]) {
+    const html = htmlOf[path];
+    const canonical = html.match(/<link rel="canonical" href="([^"]+)"/)?.[1] ?? "";
+    const ogUrl = html.match(/<meta property="og:url" content="([^"]+)"/)?.[1] ?? "";
+    check(Boolean(canonical) && canonical === ogUrl, `${path} og:url equals canonical`);
+    check(new URL(canonical || "http://x/").pathname === path, `${path} canonical is itself (${canonical})`);
+    check((html.match(/<h1[\s>]/g) ?? []).length === 1, `${path} has exactly one <h1>`);
+    check(/<script type="application\/ld\+json">/.test(html), `${path} has JSON-LD`);
+    check(/hrefLang="hi-IN"/.test(html) && /hrefLang="en-IN"/.test(html) && /hrefLang="x-default"/.test(html), `${path} has hreflang hi-IN, en-IN, x-default`);
+    check(new RegExp(`og:locale" content="${locale}_IN"`).test(html), `${path} og:locale ${locale}_IN`);
+    check(new RegExp(`class="rd-root[^"]*"[^>]*lang="${locale}"|lang="${locale}"[^>]*class="rd-root`).test(html), `${path} content is marked lang="${locale}"`);
   }
+}
+check(/<html lang="hi"/.test(htmlOf["/"]), `/ <html lang="hi">`);
+for (const [hi, en] of pagePairs) {
+  const title = (path) => htmlOf[path].match(/<title>([^<]*)<\/title>/)?.[1] ?? "";
+  check(/[\u0900-\u097F]/.test(title(hi)), `${hi} <title> is in Hindi (${title(hi)})`);
+  check(Boolean(title(en)) && !/[\u0900-\u097F]/.test(title(en)), `${en} <title> is in English (${title(en)})`);
+}
+if (process.env.EXPECT_SITE_URL) {
+  const canonical = htmlOf["/"].match(/<link rel="canonical" href="([^"]+)"/)?.[1] ?? "";
+  check(canonical.startsWith(process.env.EXPECT_SITE_URL), `canonical starts with EXPECT_SITE_URL (${canonical})`);
 }
 
 console.log("\nNot found");
-for (const path of ["/legal/does-not-exist", "/legal/terms/hi", "/api/legal/does-not-exist"]) {
+for (const path of ["/does-not-exist", "/en/does-not-exist", "/legal/privacy-policy", "/api/legal", "/path/no-such-text", "/utsav/no-such-festival", "/lekh/no-such-article"]) {
   const res = await get(path);
+  const html = await res.text();
   check(res.status === 404, `${path} → 404 (got ${res.status})`);
+  check(/<meta name="robots" content="noindex"/.test(html), `${path} 404 is noindex`);
+}
+if (process.env.ENABLE_DEV_PAGES !== "true") {
+  for (const path of ["/dev/components", "/en/dev/components"]) {
+    check((await get(path)).status === 404, `${path} → 404 in production (dev pages fail closed)`);
+  }
 }
 
-console.log("\nPlay Console short links");
-for (const [from, to] of [
-  ["/privacy", "/legal/privacy-policy"],
-  ["/terms", "/legal/terms"],
-  ["/delete-account", "/legal/data-deletion"],
-  ["/support", "/contact"],
-]) {
-  const res = await get(from);
-  check([301, 308].includes(res.status) && res.headers.get("location")?.endsWith(to), `${from} → ${to}`);
+console.log("\nBasket, checkout and payments (fail closed)");
+{
+  // COMMERCE_EXPECTED=true only when a money module is on and every Plan D secret is set.
+  const on = process.env.COMMERCE_EXPECTED === "true";
+  const pages = ["/tokri", "/en/tokri", "/tokri/checkout", "/en/tokri/checkout", "/tokri/safal/00000000-0000-0000-0000-000000000000", "/khata/sahmati", "/en/khata/sahmati"];
+  if (!on) {
+    for (const path of pages) check((await get(path)).status === 404, `${path} → 404 while checkout is off`);
+    check((await get("/api/webhooks/razorpay", { method: "POST", body: "{}" })).status === 404, "Razorpay webhook → 404 while checkout is off");
+  } else {
+    const basket = await get("/tokri");
+    check(basket.status === 200, `/tokri → 200 (got ${basket.status})`);
+    check(/noindex/.test(basket.headers.get("x-robots-tag") ?? "") && /no-store/.test(basket.headers.get("cache-control") ?? ""), "/tokri is noindex + no-store");
+    const co = await get("/tokri/checkout");
+    const coCsp = co.headers.get("content-security-policy") ?? "";
+    check(coCsp.includes("https://checkout.razorpay.com") && coCsp.includes("frame-src"), "/tokri/checkout CSP allows the Razorpay checkout");
+    check(!(basket.headers.get("content-security-policy") ?? "").includes("razorpay"), "/tokri (basket) CSP has no gateway origin");
+    const forged = await get("/api/webhooks/razorpay", { method: "POST", headers: { "x-razorpay-signature": "0".repeat(64), "x-razorpay-event-id": "evt_verify1" }, body: "{}" });
+    check(forged.status === 401 || forged.status === 429, `webhook with a bad signature → 401 (got ${forged.status})`);
+    check((await get("/tokri/safal/00000000-0000-0000-0000-000000000000")).status === 404, "someone else\x27s / unknown checkout → 404");
+  }
+  check((await get("/api/jobs/run")).status === 404, "jobs runner without the cron secret → 404");
+  const home = await get("/");
+  check(!(home.headers.get("content-security-policy") ?? "").includes("razorpay"), "public pages\x27 CSP has no gateway origin");
+}
+
+console.log("\nStaff admin (fails closed)");
+{
+  // ADMIN_EXPECTED=true when the server runs with FEATURE_ADMIN + DATABASE_URL + AUTH_ENCRYPTION_KEY.
+  const on = process.env.ADMIN_EXPECTED === "true";
+  if (!on) {
+    for (const path of ["/admin", "/admin/login", "/admin/notice"]) {
+      check((await get(path)).status === 404, `${path} → 404 while the admin is switched off`);
+    }
+    check((await get("/admin/shringar/upload", { method: "POST" })).status === 404, "upload route → 404 while off");
+  } else {
+    const login = await get("/admin/login");
+    check(login.status === 200, `/admin/login → 200 (got ${login.status})`);
+    check(/noindex/.test(login.headers.get("x-robots-tag") ?? ""), "/admin/login X-Robots-Tag noindex");
+    check(/no-store/.test(login.headers.get("cache-control") ?? ""), "/admin/login Cache-Control no-store");
+    check(!/set-cookie/i.test([...login.headers.keys()].join(" ")), "/admin/login sets no cookie before sign-in");
+    const dash = await get("/admin");
+    check(dash.status === 307 && /\/admin\/login$/.test(dash.headers.get("location") ?? ""), "/admin without a session → /admin/login");
+    const cookie = "__Host-rd_staff"; // production cookie name (verify runs against `next start`)
+    const up = (origin) => get("/admin/shringar/upload", { method: "POST", headers: { origin, cookie: `${cookie}=forged` } });
+    check((await up(BASE)).status === 401, "upload with a forged session → 401");
+    check((await up("https://evil.example")).status === 403, "upload from another origin → 403");
+  }
 }
 
 console.log("\nSecurity headers");
@@ -113,58 +188,47 @@ console.log("\nSecurity headers");
   check(!h("x-powered-by"), "No X-Powered-By");
 }
 
-console.log("\nLegal API (shared with the app)");
+console.log("\nStructured data and calendar");
 {
-  const res = await get("/api/legal");
-  const json = await res.json();
-  check(res.status === 200 && Array.isArray(json.documents), "/api/legal lists documents");
-  for (const slug of ["privacy-policy", "terms", "data-deletion", "cookie-policy"]) {
-    check(json.noticeVersions?.includes(`${slug}@`), `noticeVersions includes ${slug}`);
-    const doc = await (await get(`/api/legal/${slug}`)).json();
-    check(doc.en?.sections?.length > 0 && !JSON.stringify(doc).includes("{{"), `/api/legal/${slug} resolved, no raw {{tokens}}`);
-  }
+  const ld = (path) => [...htmlOf[path].matchAll(/<script type="application\/ld\+json">([^<]*)<\/script>/g)].map((x) => x[1]).join(" ");
+  check(/"HinduTemple"/.test(ld("/")) && /"OpeningHoursSpecification"/.test(ld("/")), "/ has HinduTemple JSON-LD with opening hours");
+  check(/"HinduTemple"/.test(ld("/darshan")), "/darshan has HinduTemple JSON-LD");
+  check(/"FAQPage"/.test(ld("/prashn")), "/prashn has FAQPage JSON-LD");
+  check(/"Article"/.test(ld("/lekh/pehli-baar-darshan")), "/lekh/[slug] has Article JSON-LD");
+  check(!/"Event"/.test(ld("/utsav/hanuman-jayanti")), "/utsav/[slug] has no Event JSON-LD without a confirmed date");
+  const res = await get("/utsav/mangalvar-shanivar/calendar.ics");
+  const body = await res.text();
+  check(res.status === 200 && (res.headers.get("content-type") ?? "").startsWith("text/calendar"), "weekly festival .ics → 200 text/calendar");
+  check(body.startsWith("BEGIN:VCALENDAR") && /RRULE:FREQ=WEEKLY/.test(body), ".ics is a calendar with a weekly rule");
+  check(res.headers.get("x-content-type-options") === "nosniff", ".ics has nosniff");
+  check((await get("/utsav/hanuman-jayanti/calendar.ics")).status === 404, "no .ics for a festival without a confirmed date (404)");
+  check(/rd-text-size \(localStorage\)/.test(htmlOf["/legal/cookies"]), "Cookie Policy lists the rd-text-size storage key");
+  check(/__Host-rd_staff/.test(htmlOf["/legal/cookies"]), "Cookie Policy lists the staff session cookie");
 }
 
-console.log("\nImages, SEO");
-{
-  const html = await (await get("/")).text();
-  const og = html.match(/<meta property="og:image" content="([^"]+)"/)?.[1];
-  check(Boolean(og), "home page has og:image");
-  if (og) {
-    const res = await fetch(og.replace(/^https?:\/\/[^/]+/, BASE));
-    check(res.status === 200 && (res.headers.get("content-type") ?? "").startsWith("image/"), `og:image serves an image`);
-  }
-}
+console.log("\nMetadata files");
 for (const [path, type] of [
   ["/sitemap.xml", "xml"],
   ["/robots.txt", "text/plain"],
   ["/manifest.webmanifest", "application/manifest+json"],
+  ["/llms.txt", "text/plain"],
+  ["/icon", "image/png"],
+  ["/apple-icon", "image/png"],
 ]) {
   const res = await get(path);
   check(res.status === 200 && (res.headers.get("content-type") ?? "").includes(type), `${path} → ${type}`);
 }
+{
+  const xml = await (await get("/sitemap.xml")).text();
+  for (const path of pages) check(xml.includes(`${path === "/" ? "" : path}</loc>`), `sitemap lists ${path}`);
+  check(!/localhost/.test(xml), "sitemap has no localhost URL");
+}
 
 console.log("\nPerformance guards");
 {
-  /*
-   * Inter/Archivo ship only Google's "latin" range + ₹ (design/tools/build_fonts.py).
-   * A character from the dropped subsets (latin-ext, cyrillic, greek, vietnamese) would now
-   * render in the Arial fallback instead of the brand font — fail so the font build is
-   * extended (add the range there and in app/layout.tsx) rather than shipping a silent change.
-   * Devanagari is fine: Hind covers it and the Inter stack never had it.
-   */
-  const dropped = /[Ā-İĲ-őŔ-ʺʽ-˅ˇ-˙˛˝-˿Ͱ-ԯᴀ-ᶿḀ-῿₠-₫₭-₸₺-⃏ℓⱠ-Ɀⷠ-ⷿꙀ-ꚟ꜠-ꟿ]/gu;
-  const visibleText = (html) =>
-    html.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi, " ").replace(/<[^>]+>/g, " ").replace(/&[a-z#0-9]+;/gi, " ");
-  for (const path of pages) {
-    const found = [...new Set(visibleText(await (await get(path)).text()).match(dropped) ?? [])];
-    check(found.length === 0, `${path} uses only characters the self-hosted fonts cover${found.length ? ` (found: ${found.join(" ")})` : ""}`);
-  }
-  // Every image srcset width must exist in next.config deviceSizes/imageSizes; the largest
-  // device size must stay ≥ the widest source image (1913 px today), or wide screens get softer art.
-  const home = await (await get("/")).text();
-  const widths = [...home.matchAll(/\/_next\/image\?url=[^"\s,]*?(?:&amp;|&|\\u0026)w=(\d+)/g)].map((m) => Number(m[1]));
-  check(widths.length > 0 && Math.max(...widths) <= 1920, `home srcset tops out at ${Math.max(...widths)} px (no 2048/3840 duplicates)`);
+  // Every srcset width must exist in next.config deviceSizes; the largest must stay ≥ the widest source.
+  const widths = pages.flatMap((p) => [...htmlOf[p].matchAll(/\/_next\/image\?url=[^"\s,]*?(?:&amp;|&|\\u0026)w=(\d+)/g)].map((m) => Number(m[1])));
+  check(widths.every((w) => w <= 1920), `srcset tops out at ${widths.length ? Math.max(...widths) : "—"} px (≤ 1920)`);
 
   const { existsSync, readdirSync, readFileSync } = await import("node:fs");
   const webpWidth = (buf) => {
@@ -175,7 +239,7 @@ console.log("\nPerformance guards");
     return 0;
   };
   const tooWide = [];
-  for (const dir of ["assets/scenes", "assets/cutouts", "public/images"].filter((d) => existsSync(d))) {
+  for (const dir of ["assets/ramdoot/art"].filter((d) => existsSync(d))) {
     for (const f of readdirSync(dir).filter((n) => n.endsWith(".webp"))) {
       const w = webpWidth(readFileSync(`${dir}/${f}`));
       if (w > 1920) tooWide.push(`${dir}/${f} (${w}px)`);

@@ -1,7 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { localePath, type Locale } from "@/lib/i18n";
-import { routes, type RouteKey } from "@/lib/routes";
+import { routeOn, routes, type RouteKey } from "@/lib/routes";
 
 /** Link to a Ramdoot route, or an aria-disabled span while the route is not built yet (no dead links). */
 export function NavLink({
@@ -11,14 +11,19 @@ export function NavLink({
   children,
   current,
   comingSoon,
+  hash,
 }: {
   route: RouteKey;
+  /** Section on the target page, without "#" (e.g. "itihas"). */
+  hash?: string;
   locale: Locale;
   className?: string;
   children: ReactNode;
   current?: boolean;
   comingSoon: string;
 }) {
+  // A switched-off module is removed from every surface, never shown disabled.
+  if (!routeOn(route)) return null;
   const r = routes[route];
   if (!r.ready) {
     return (
@@ -28,7 +33,7 @@ export function NavLink({
     );
   }
   return (
-    <Link href={localePath(locale, r.path)} className={className} aria-current={current ? "page" : undefined}>
+    <Link href={`${localePath(locale, r.path)}${hash ? `#${hash}` : ""}`} className={className} aria-current={current ? "page" : undefined}>
       {children}
     </Link>
   );

@@ -1,47 +1,126 @@
 /**
- * Ramdoot brand — the single place to rename the portal (PRD header, BRAND_GUIDE §1).
- * "रामदूत / Ramdoot" is a PLACEHOLDER name. Business, contact and trust facts come from
- * server-only env vars; until the owner supplies them a visible "[… — पुष्टि बाकी]"
- * placeholder renders, so nothing is invented. Never prefix these with NEXT_PUBLIC_.
+ * The one site config (PRD v2 GLB-13; Plan A2): brand, public origin, SEO defaults, contact,
+ * trust and grievance facts, and the module switches. Rename the portal here only.
+ * The site carries the temple's own name (home design, 2026-12-20); "Ramdoot" was the kit's placeholder.
  *
- * The landing-kit pages still read config/site.ts; M2 merges the two.
+ * Facts come from server-only env vars (never prefix them with NEXT_PUBLIC_). Until the owner
+ * supplies one, a visible "[… — पुष्टि बाकी]" placeholder renders, so nothing is invented.
+ * The rules live in pure functions over an env object so tests can check them (tests/site.test.mjs).
  */
 import type { Localized } from "@/lib/i18n";
 
-function env(key: string): string | null {
-  const value = process.env[key]?.trim();
+type Env = Record<string, string | undefined>;
+
+function read(env: Env, key: string): string | null {
+  const value = env[key]?.trim();
   return value ? value : null;
 }
 
 /** Feature flags fail closed: on only when the variable is exactly "true". */
-function flag(key: string): boolean {
-  return process.env[key]?.trim() === "true";
+function readFlag(env: Env, key: string): boolean {
+  return env[key]?.trim() === "true";
 }
 
-function fact(key: string, hi: string, en: string): Localized<string> & { isPlaceholder: boolean } {
-  const value = env(key);
+export type Fact = Localized<string> & { isPlaceholder: boolean };
+
+function readFact(env: Env, key: string, hi: string, en: string): Fact {
+  const value = read(env, key);
   return value
     ? { hi: value, en: value, isPlaceholder: false }
     : { hi: `[${hi} — पुष्टि बाकी]`, en: `[${en} — to be confirmed]`, isPlaceholder: true };
 }
 
 /**
- * Official (authorised by the temple trust) or independent devotee guide — PRD §1.1.
- * Defaults to independent: the safe choice until written authorisation exists.
+ * Official (authorised in writing by the temple trust) or independent devotee guide (PRD §8 G1.1).
+ * Anything but exactly "official" is independent: the safe default.
  */
-const status: "official" | "independent" = env("RAMDOOT_STATUS") === "official" ? "official" : "independent";
+export function readStatus(env: Env): "official" | "independent" {
+  return read(env, "RAMDOOT_STATUS") === "official" ? "official" : "independent";
+}
+
+/**
+ * Module switches: the one place that decides whether a module exists (PRD GLB-10/13).
+ * A money module needs official mode, its own flag and the registered trust's legal name.
+ * Prasad also needs an FSSAI number (PRD §8 G1.5). Independent mode forces every one off.
+ */
+export function readFeatures(env: Env) {
+  const official = readStatus(env) === "official";
+  const trustNamed = read(env, "RAMDOOT_TRUST_NAME") !== null;
+  const money = (key: string) => official && trustNamed && readFlag(env, key);
+  const donations = money("FEATURE_DONATIONS");
+  const sevaBooking = money("FEATURE_SEVA_BOOKING");
+  const prasadShop = money("FEATURE_PRASAD_SHOP") && read(env, "RAMDOOT_FSSAI_NO") !== null;
+  return {
+    donations,
+    sevaBooking,
+    prasadShop,
+    /** Basket, checkout and devotee sign-in (Plan D): exist only while a money module is on. */
+    checkout: donations || sevaBooking || prasadShop,
+    liveDarshan: official && readFlag(env, "FEATURE_LIVE_DARSHAN"),
+    /** Staff admin (/admin, Plan C): kill switch. Also needs DATABASE_URL + AUTH_ENCRYPTION_KEY. */
+    admin: readFlag(env, "FEATURE_ADMIN"),
+  };
+}
+
+/** Razorpay key id format (also checked in lib/server/razorpay.ts). */
+export const RAZORPAY_KEY_ID_RE = /^rzp_(test|live)_[A-Za-z0-9]{8,32}$/;
+
+/**
+ * Basket, checkout and devotee sign-in can run (Plan D): a money module is on AND every secret
+ * they need is present. Used by proxy.ts (a real 404 before anything renders) and by the server
+ * gate (lib/server/commerce.ts). Without MSG91 keys only a development server may run (its codes
+ * go to the terminal); production fails closed.
+ */
+export function commerceReady(env: Env): boolean {
+  if (!readFeatures(env).checkout) return false;
+  if (!read(env, "DATABASE_URL")) return false;
+  const key = read(env, "AUTH_ENCRYPTION_KEY");
+  if (!key || Buffer.from(key, "base64").length !== 32) return false;
+  if (!RAZORPAY_KEY_ID_RE.test(read(env, "RAZORPAY_KEY_ID") ?? "") || !read(env, "RAZORPAY_KEY_SECRET") || !read(env, "RAZORPAY_WEBHOOK_SECRET")) return false;
+  const sms = Boolean(read(env, "MSG91_AUTH_KEY") && read(env, "MSG91_OTP_TEMPLATE_ID"));
+  return sms || env.NODE_ENV !== "production";
+}
+
+/**
+ * Public origin. Fails closed: a production build without SITE_URL would publish localhost
+ * canonicals, sitemap and OG URLs, so it throws instead. Dev falls back to localhost.
+ */
+export function readSiteUrl(env: Env): string {
+  const value = env.SITE_URL?.trim().replace(/\/+$/, "");
+  if (value) return value;
+  if (env.NODE_ENV === "production") {
+    throw new Error("SITE_URL is not set. Set it to the public origin (e.g. https://example.org) before building.");
+  }
+  return "http://localhost:3000";
+}
+
+const env = process.env;
+const status = readStatus(env);
 
 export const brand = {
-  name: { hi: "रामदूत", en: "Ramdoot" },
-  /** Header tagline (BRAND_GUIDE §2 wordmark). */
-  tagline: { hi: "श्री हनुमान व राम दरबार भक्ति पोर्टल", en: "Shri Hanuman ji & Ram Darbar devotional portal" },
-  shortTagline: { hi: "भक्ति पोर्टल", en: "Devotional portal" },
+  name: { hi: "श्री बड़े हनुमान जी मंदिर", en: "Shri Bade Hanuman Ji Mandir" },
+  /** Home-screen / compact name. */
+  shortName: { hi: "बड़े हनुमान जी", en: "Bade Hanuman Ji" },
+  /** Second line of the lockup and the hero sub-title. */
+  tagline: { hi: "(लेटे हनुमान मंदिर), प्रयागराज", en: "(Lete Hanuman Mandir), Prayagraj" },
+  shortTagline: { hi: "प्रयागराज", en: "Prayagraj" },
+  /** Default <title> (≤ 60 chars) and description (≤ 155 chars) per language. */
+  seo: {
+    title: { hi: "श्री बड़े हनुमान जी मंदिर — दर्शन समय, पूजा, दान व प्रसाद", en: "Shri Bade Hanuman Ji Mandir — Darshan, Puja, Daan & Prasad" },
+    description: {
+      hi: "श्री बड़े हनुमान जी मंदिर का पोर्टल: आज का दर्शन व आरती समय, मंदिर का इतिहास, उत्सव, पूजा बुकिंग, दान व प्रसाद — एक ही जगह।",
+      en: "The Shri Bade Hanuman Ji Mandir portal: today's darshan and aarti times, temple history, festivals, puja booking, donations and prasad in one place.",
+    },
+  },
   /** Shown on every page hero (PAR-01) and in the footer (PAR-02). */
   invocation: { hi: "॥ श्री हनुमते नमः ॥", en: "॥ Shri Hanumate Namah ॥" },
   closing: { hi: "॥ जय श्री राम · जय बजरंगबली ॥", en: "॥ Jai Shri Ram · Jai Bajrangbali ॥" },
   /** null → the circular flag (dhwaja) mark is drawn in CSS; set a path once the final logo exists. */
   logo: null as string | null,
   copyrightYear: 2026,
+  /** Last meaningful change to the public pages (sitemap lastmod). */
+  contentUpdated: "2026-12-20",
+  url: readSiteUrl(env),
   status,
   disclaimer:
     status === "official"
@@ -55,37 +134,50 @@ export const brand = {
         },
 
   contact: {
-    address: fact("RAMDOOT_ADDRESS", "मंदिर का पता", "Temple address"),
-    location: fact("RAMDOOT_LOCATION_LABEL", "स्थान", "Location"),
-    email: fact("RAMDOOT_EMAIL", "ईमेल", "Email"),
-    phone: fact("RAMDOOT_PHONE", "फ़ोन", "Phone"),
+    address: readFact(env, "RAMDOOT_ADDRESS", "मंदिर का पता", "Temple address"),
+    location: readFact(env, "RAMDOOT_LOCATION_LABEL", "स्थान", "Location"),
+    email: readFact(env, "RAMDOOT_EMAIL", "ईमेल", "Email"),
+    phone: readFact(env, "RAMDOOT_PHONE", "फ़ोन", "Phone"),
     /** WhatsApp channel invite link (https://whatsapp.com/channel/…). null → buttons render disabled. */
-    whatsappChannel: env("RAMDOOT_WHATSAPP_CHANNEL_URL"),
+    whatsappChannel: read(env, "RAMDOOT_WHATSAPP_CHANNEL_URL"),
     /** Google Maps link (opened in a new tab; the map embed itself is click-to-load). */
-    mapsUrl: env("RAMDOOT_MAPS_URL"),
+    mapsUrl: read(env, "RAMDOOT_MAPS_URL"),
   },
 
-  /** Registered trust that receives money (PRD §1.2). Required before DAAN/SEVA can be switched on. */
+  /** Registered trust that receives money (PRD §8 G1.2). */
   trust: {
-    legalName: fact("RAMDOOT_TRUST_NAME", "ट्रस्ट / संस्था का पंजीकृत नाम", "Registered trust name"),
-    registrationNo: fact("RAMDOOT_TRUST_REG_NO", "पंजीकरण सं.", "Registration no."),
+    legalName: readFact(env, "RAMDOOT_TRUST_NAME", "ट्रस्ट / संस्था का पंजीकृत नाम", "Registered trust name"),
+    registrationNo: readFact(env, "RAMDOOT_TRUST_REG_NO", "पंजीकरण सं.", "Registration no."),
     /** Only show 80G text when this is set (never claim it otherwise). */
-    has80G: flag("RAMDOOT_TRUST_HAS_80G"),
-    fssai: env("RAMDOOT_FSSAI_NO"),
+    has80G: readFlag(env, "RAMDOOT_TRUST_HAS_80G"),
+    fssai: read(env, "RAMDOOT_FSSAI_NO"),
   },
 
-  /** Money and booking modules stay off until PRD §1 conditions are met (fail closed). */
-  features: {
-    donations: flag("FEATURE_DONATIONS"),
-    sevaBooking: flag("FEATURE_SEVA_BOOKING"),
-    prasadShop: flag("FEATURE_PRASAD_SHOP"),
-    liveDarshan: flag("FEATURE_LIVE_DARSHAN"),
+  /** Grievance Officer (DPDP Act 2023; Consumer Protection (E-Commerce) Rules 2020). */
+  grievance: {
+    name: readFact(env, "GRIEVANCE_OFFICER_NAME", "शिकायत अधिकारी का नाम", "Grievance Officer name"),
+    email: readFact(env, "GRIEVANCE_OFFICER_EMAIL", "शिकायत अधिकारी का ईमेल", "Grievance Officer email"),
+    /** Response times we commit to (owner to confirm, docs/owner-todo.md): acknowledge, then resolve. */
+    ackHours: 48,
+    resolveDays: 30,
   },
+
+  /** Facts the legal pages need (Plan B7). `reviewed` hides the "draft, pending legal review" line. */
+  legal: {
+    hosting: readFact(env, "RAMDOOT_HOSTING_PROVIDER", "होस्टिंग प्रदाता और सर्वर का देश", "Hosting provider and server country"),
+    logRetention: readFact(env, "RAMDOOT_LOG_RETENTION", "सर्वर लॉग रखने की अवधि", "Server log retention period"),
+    mailRetention: readFact(env, "RAMDOOT_MAIL_RETENTION", "ईमेल पत्राचार रखने की अवधि", "Email correspondence retention period"),
+    /** Phase C: where the staff database runs (provider + country). */
+    database: readFact(env, "RAMDOOT_DATABASE_PROVIDER", "डेटाबेस प्रदाता और सर्वर का देश", "Database provider and server country"),
+    reviewed: readFlag(env, "LEGAL_REVIEWED"),
+  },
+
+  features: readFeatures(env),
 
   timeZone: "Asia/Kolkata",
 } as const;
 
 /** /dev/* pages: on in `next dev`; in a production build only with ENABLE_DEV_PAGES=true (fail closed). */
 export function devPagesEnabled(): boolean {
-  return process.env.NODE_ENV !== "production" || flag("ENABLE_DEV_PAGES");
+  return process.env.NODE_ENV !== "production" || readFlag(env, "ENABLE_DEV_PAGES");
 }

@@ -24,9 +24,10 @@ export function BottomTabBar({ locale, m, active, inline = false }: { locale: Lo
     <nav
       aria-label={m.menu}
       className={cn(
-        "grid h-[78px] grid-cols-5 border-t border-rd-line bg-paper px-1.5 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]",
+        "grid h-[78px] border-t border-rd-line bg-paper px-1.5 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]",
         inline ? "relative rounded-b-2xl" : "fixed inset-x-0 bottom-0 z-30 lg:hidden",
       )}
+      style={{ gridTemplateColumns: `repeat(${tabNav.length}, minmax(0, 1fr))` }}
     >
       {tabNav.map((key) => {
         const centre = key === "live";

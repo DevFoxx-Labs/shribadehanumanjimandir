@@ -32,16 +32,14 @@ export function BrandLockup({
 }) {
   return (
     <Link href={localePath(locale, "/")} className="flex min-w-0 items-center gap-3" aria-label={`${brand.name[locale]} — ${locale === "hi" ? "होम" : "home"}`}>
-      <FlagMark size={compact ? 36 : 48} ring={!compact} />
+      <FlagMark size={compact ? 40 : 48} ring={!compact} />
       <span className="min-w-0">
-        <span className={cn("block font-head font-bold leading-none", compact ? "text-[19px]" : "text-[24px]", tone === "dark" ? "text-on-dark-head" : "text-maroon")}>
+        <span className={cn("block font-head font-bold leading-tight", compact ? "truncate text-[17px] sm:text-[20px]" : "text-[20px] sm:text-[22px]", tone === "dark" ? "text-on-dark-head" : "text-maroon")}>
           {brand.name[locale]}
         </span>
-        {!compact && (
-          <span className={cn("mt-1 block truncate text-[12.5px] font-medium", tone === "dark" ? "text-[#b89b78]" : "text-rd-muted")}>
-            {short ? brand.shortTagline[locale] : brand.tagline[locale]}
-          </span>
-        )}
+        <span className={cn("mt-0.5 block font-medium", compact ? "truncate text-[11.5px] sm:text-[12.5px]" : "text-[12.5px]", tone === "dark" ? "text-on-dark-muted" : "text-rd-muted")}>
+          {short ? brand.shortTagline[locale] : brand.tagline[locale]}
+        </span>
       </span>
     </Link>
   );

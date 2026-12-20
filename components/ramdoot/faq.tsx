@@ -1,8 +1,11 @@
+import type { ReactNode } from "react";
+
 /**
  * FAQ (§3): 2-column cards, question 600 17 px, +/− in sindoor, answer below.
  * Native <details> — accessible, no JS; `openFirst` opens the first card like the reference.
+ * `more` is an optional follow-up (e.g. a link to the page with the details).
  */
-export function Faq({ items, openFirst = true }: { items: { q: string; a: string }[]; openFirst?: boolean }) {
+export function Faq({ items, openFirst = true }: { items: { q: string; a: string; more?: ReactNode }[]; openFirst?: boolean }) {
   return (
     <div className="grid items-start gap-3.5 md:grid-cols-2">
       {items.map((it, i) => (
@@ -15,6 +18,7 @@ export function Faq({ items, openFirst = true }: { items: { q: string; a: string
             </span>
           </summary>
           <p className="mt-2 text-[15px] leading-[1.6] text-rd-ink-2">{it.a}</p>
+          {it.more ? <div className="mt-2">{it.more}</div> : null}
         </details>
       ))}
     </div>
