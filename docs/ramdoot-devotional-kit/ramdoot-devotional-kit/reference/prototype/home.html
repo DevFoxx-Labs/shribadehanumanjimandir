@@ -1,0 +1,177 @@
+<!DOCTYPE html><html lang="hi"><head><meta charset="utf-8"><link rel="stylesheet" href="site.css"><style>
+body{width:1440px}
+.hero{padding:26px 0 0}
+.hero .w{display:grid;grid-template-columns:1.6fr 1fr;gap:22px}
+.hv{height:560px;border-radius:22px;position:relative}
+.hv .ov{position:absolute;left:0;right:0;bottom:0;padding:110px 30px 26px;background:linear-gradient(transparent,rgba(30,10,4,.85));z-index:2;color:#fff;border-radius:0 0 22px 22px}
+.hv h1{font:700 40px/1.25 var(--head);color:#FFE7B8}
+.hv p{font:400 17px var(--body);color:#F3DCC0;margin-top:6px}
+.hv .dots{position:absolute;right:26px;bottom:30px;display:flex;gap:6px;z-index:3}.hv .dots i{width:8px;height:8px;border-radius:50%;background:rgba(255,255,255,.4)}.hv .dots i:first-child{width:24px;border-radius:5px;background:#F6B13C}
+.today{padding:22px;display:flex;flex-direction:column;gap:14px}
+.status{display:flex;align-items:center;gap:10px;font:600 15px var(--body);color:var(--tulsi)}.status i{width:10px;height:10px;border-radius:50%;background:var(--tulsi);box-shadow:0 0 0 5px rgba(62,123,79,.15)}
+.next{background:linear-gradient(135deg,#FFF4E2,#FBE3C4);border:1px solid #F1CF9F;border-radius:14px;padding:16px}
+.next small{font:600 12.5px var(--body);color:var(--sindoor-d)}.next b{display:block;font:700 26px var(--head);color:var(--maroon);margin:2px 0}.next span{font:500 14px var(--body);color:var(--ink-2)}
+.cd{display:flex;gap:8px;margin-top:10px}.cd div{background:#fff;border:1px solid var(--line);border-radius:10px;padding:6px 10px;text-align:center;font:700 20px var(--body);color:var(--maroon);min-width:58px}.cd small{display:block;font:500 11px var(--body);color:var(--muted)}
+.qa{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.qa a{border:1px solid var(--line);border-radius:14px;padding:12px;display:flex;gap:10px;align-items:center;font:600 14.5px var(--body);background:#fff}
+.qa .ic{width:36px;height:36px;border-radius:10px;background:var(--cream-2);color:var(--sindoor);display:flex;align-items:center;justify-content:center}
+.ticker{margin-top:20px;background:linear-gradient(90deg,#F6B13C,#F28C28);height:44px}
+.ticker .w{display:flex;align-items:center;gap:16px;height:44px;overflow:hidden;white-space:nowrap;font:500 15px var(--body);color:#3A1A0E}
+.ticker b{background:var(--maroon);color:#FFE7B8;padding:4px 12px;border-radius:99px;font:600 13px var(--body)}
+.ticker span::before{content:"✦";margin-right:10px;color:var(--maroon)}
+.stats{background:var(--brown);color:#FFE7B8}
+.stats .w{display:grid;grid-template-columns:repeat(4,1fr)}
+.stats div.s{padding:26px;text-align:center;border-right:1px solid rgba(255,231,184,.12)}.stats div.s:last-child{border:0}
+.stats b{font:700 36px var(--head);display:block}.stats small{font:400 14px var(--body);color:#D8BC97}
+.mantra{background:var(--maroon);color:#FFE7B8;text-align:center;padding:18px;font:400 26px var(--deco);letter-spacing:.5px}
+.mantra small{font:400 15px var(--body);color:#E9C9A2;margin-left:10px}
+.sec{padding:72px 0 0}
+.tim{display:grid;grid-template-columns:1fr 1fr;gap:20px;margin-top:34px}
+.tc{padding:24px}
+.tc h3{font:700 22px var(--head);color:var(--maroon);display:flex;gap:10px;align-items:center;margin-bottom:12px}
+.tr{display:flex;justify-content:space-between;align-items:center;padding:12px 0;border-bottom:1px dashed var(--line);font:500 16px var(--body)}
+.tr:last-child{border:0}.tr b{font:700 16px var(--body);color:var(--sindoor-d)}
+.tr .now{background:var(--tulsi);color:#fff;font:600 11px var(--body);padding:2px 8px;border-radius:99px;margin-left:8px}
+.note{display:flex;gap:10px;align-items:center;justify-content:center;margin-top:16px;font:500 14px var(--body);color:var(--ink-2)}
+.seva{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-top:34px}
+.sv{padding:20px;display:flex;flex-direction:column;gap:8px;position:relative;overflow:hidden}
+.sv .ic{width:46px;height:46px;border-radius:14px;background:linear-gradient(135deg,#FFE7C2,#F9C98B);color:var(--sindoor-d);display:flex;align-items:center;justify-content:center;margin-bottom:6px}
+.sv .ic svg.i{width:22px;height:22px}
+.sv b{font:700 19px var(--head);color:var(--maroon)}.sv p{font:400 14.5px/1.55 var(--body);color:var(--ink-2);flex:1}
+.sv .pr{display:flex;justify-content:space-between;align-items:center;margin-top:6px}.sv .pr span{font:700 15px var(--body);color:var(--ink)}
+.sv .pr a{font:600 14px var(--body);color:var(--sindoor)}
+.sv .tag{position:absolute;right:14px;top:14px;font:600 11px var(--body);background:var(--tulsi);color:#fff;padding:2px 8px;border-radius:99px}
+.darbar{margin-top:72px;background:linear-gradient(180deg,var(--maroon-d),var(--brown));padding:64px 0;color:#F8E3C4}
+.darbar .w{display:grid;grid-template-columns:1fr 1.05fr;gap:50px;align-items:center}
+.darbar .art{height:470px}
+.darbar .eyebrow{justify-content:flex-start;color:var(--marigold)}.darbar .eyebrow::before{display:none}
+.darbar h2{font:700 42px/1.25 var(--head);color:#FFE7B8;margin:10px 0 14px}
+.darbar p{font:400 17px/1.75 var(--body);color:#E9CFAE}
+.doha{border-left:3px solid var(--marigold);padding:6px 0 6px 18px;margin:20px 0;font:400 21px/1.7 var(--deco);color:#FFE7B8}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:20px}
+.dl a{border:1px solid rgba(233,199,123,.35);border-radius:12px;padding:12px 14px;font:600 15px var(--body);display:flex;justify-content:space-between;align-items:center;background:rgba(255,255,255,.04)}
+.rn{margin-top:16px;display:flex;align-items:center;gap:16px;background:rgba(246,177,60,.12);border:1px solid rgba(246,177,60,.4);border-radius:14px;padding:14px 16px}
+.rn b{font:700 30px var(--head);color:var(--marigold)}.rn span{font:500 14px var(--body);color:#E9CFAE}
+.audio{display:grid;grid-template-columns:repeat(5,1fr);gap:14px;margin-top:34px}
+.au{padding:16px}
+.au .art{height:150px;border-radius:12px;margin-bottom:12px}
+.au b{font:700 17px var(--head);color:var(--maroon);display:block}.au small{font:400 13px var(--body);color:var(--muted)}
+.au .pl{display:flex;align-items:center;gap:10px;margin-top:10px}.au .pl i{width:38px;height:38px;border-radius:50%;background:var(--sindoor);color:#fff;display:flex;align-items:center;justify-content:center;font-style:normal}
+.au .bar{flex:1;height:4px;background:var(--line);border-radius:4px}.au .bar span{display:block;height:4px;width:30%;background:var(--sindoor);border-radius:4px}
+.fest{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-top:34px}
+.fe{padding:0;overflow:hidden}
+.fe .top{background:linear-gradient(135deg,var(--sindoor),var(--maroon));color:#FFE7B8;padding:16px 18px;display:flex;justify-content:space-between;align-items:flex-end}
+.fe .top b{font:700 34px var(--head);line-height:1}.fe .top small{font:500 13px var(--body)}
+.fe .bd{padding:16px 18px}.fe .bd h4{font:700 19px var(--head);color:var(--maroon)}.fe .bd p{font:400 14px/1.55 var(--body);color:var(--ink-2);margin-top:6px}
+.fe .bd a{display:inline-block;margin-top:10px;font:600 14px var(--body);color:var(--sindoor)}
+.visit{display:grid;grid-template-columns:1.1fr 1fr;gap:20px;margin-top:34px}
+.map{height:360px;border-radius:18px;background:#EADCC4;position:relative;overflow:hidden;border:1px solid var(--line)}
+.map svg{position:absolute;inset:0;width:100%;height:100%}
+.pin{position:absolute;left:52%;top:44%;transform:translate(-50%,-100%);background:var(--sindoor);color:#fff;padding:8px 12px;border-radius:12px;font:600 14px var(--body);box-shadow:0 10px 20px -8px rgba(0,0,0,.4)}
+.pin::after{content:"";position:absolute;left:50%;bottom:-8px;transform:translateX(-50%);border:8px solid transparent;border-top-color:var(--sindoor)}
+.how{padding:22px}.how h3{font:700 22px var(--head);color:var(--maroon);margin-bottom:10px}
+.hw{display:flex;gap:12px;align-items:center;padding:11px 0;border-bottom:1px dashed var(--line);font:500 15.5px var(--body)}.hw:last-of-type{border:0}
+.hw .ic{width:38px;height:38px;border-radius:10px;background:var(--cream-2);color:var(--sindoor);display:flex;align-items:center;justify-content:center}.hw b{margin-left:auto;color:var(--sindoor-d)}
+.rules{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}.rules span{background:var(--cream-2);border-radius:99px;padding:6px 12px;font:500 13.5px var(--body);color:var(--ink-2)}
+.gal{display:grid;grid-template-columns:2fr 1fr 1fr;grid-template-rows:200px 200px;gap:12px;margin-top:34px}
+.gal>div:first-child{grid-row:span 2}
+.blog{display:grid;grid-template-columns:repeat(3,1fr);gap:18px;margin-top:34px}
+.bp{overflow:hidden}.bp .art{height:190px;border-radius:0}
+.bp .bd{padding:18px}.bp small{font:600 12.5px var(--body);color:var(--sindoor)}.bp h4{font:700 20px/1.4 var(--head);color:var(--maroon);margin:6px 0}.bp p{font:400 14.5px/1.6 var(--body);color:var(--ink-2)}
+.bp .mt{display:flex;justify-content:space-between;margin-top:12px;font:500 13px var(--body);color:var(--muted)}
+.faq{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:34px}
+.q{padding:18px 20px;display:flex;justify-content:space-between;gap:10px;font:600 17px var(--body);color:var(--ink)}
+.q p{font:400 15px/1.6 var(--body);color:var(--ink-2);margin-top:8px}
+.q .pm{color:var(--sindoor);font-size:22px;line-height:1}
+.wa-cta{margin-top:72px;background:linear-gradient(135deg,#1E7F4E,#13603A);color:#fff;border-radius:24px;padding:34px 40px;display:flex;align-items:center;gap:30px}
+.wa-cta h3{font:700 30px var(--head)}.wa-cta p{font:400 16px var(--body);color:#CDEBD9;margin-top:6px}
+.wa-cta .btn{background:#fff;color:#13603A;border-color:#fff;margin-left:auto}
+footer{margin-top:72px;background:var(--brown);color:#D8BC97;padding:56px 0 24px}
+.fg{display:grid;grid-template-columns:1.4fr repeat(3,1fr) 1.2fr;gap:30px;padding-bottom:30px;border-bottom:1px solid rgba(255,231,184,.12)}
+footer h6{font:700 17px var(--head);color:#FFE7B8;margin-bottom:12px}
+footer a{display:block;font:400 15px/2 var(--body)}
+footer p{font:400 14.5px/1.7 var(--body)}
+.disc{margin-top:18px;font:400 13px/1.6 var(--body);color:#B89B78;display:flex;justify-content:space-between;gap:30px}
+.fab{position:absolute;right:30px;width:58px;height:58px;border-radius:50%;background:#25D366;display:flex;align-items:center;justify-content:center;color:#fff;box-shadow:0 10px 24px -8px rgba(0,0,0,.4)}
+</style></head><body>
+<div class="strip"><div class="w"><span>🙏 <b>जय श्री राम</b> · मंदिर प्रतिदिन दर्शन हेतु खुला है · आरती का समय पहले देख लें</span><span class="dt">मंगलवार, 24 नवंबर 2026 · 18:05</span></div></div>
+<header class="hdr"><div class="w">
+  <div class="logo"><span class="mk"><svg width="26" height="30" viewBox="0 0 26 30"><rect x="2" y="1" width="2.6" height="28" rx="1" fill="#FFF1C9"/><path d="M4.6 2 L24 8 L4.6 15 Z" fill="#FFF1C9"/></svg></span><div><b>रामदूत</b><small>श्री हनुमान व राम दरबार भक्ति पोर्टल</small></div></div>
+  <nav class="nav"><a class="on">होम</a><a>परिचय <svg class="i" style="width:14px;height:14px" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="m6 9 6 6 6-6" /> </svg></a><a>दर्शन व आरती <svg class="i" style="width:14px;height:14px" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="m6 9 6 6 6-6" /> </svg></a><a>पाठ व भजन <svg class="i" style="width:14px;height:14px" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="m6 9 6 6 6-6" /> </svg></a><a>सेवा व पूजा</a><a>उत्सव</a><a>लेख</a><a>संपर्क</a></nav>
+  <div class="r"><div class="lang"><span>EN</span><span class="on">हिन्दी</span></div><a class="btn gold sm"><svg class="i" style="width:15px;height:15px" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="M19.414 14.414C21 12.828 22 11.5 22 9.5a5.5 5.5 0 0 0-9.591-3.676.6.6 0 0 1-.818.001A5.5 5.5 0 0 0 2 9.5c0 2.3 1.5 4 3 5.5l5.535 5.362a2 2 0 0 0 2.879.052 2.12 2.12 0 0 0-.004-3 2.124 2.124 0 1 0 3-3 2.124 2.124 0 0 0 3.004 0 2 2 0 0 0 0-2.828l-1.881-1.882a2.41 2.41 0 0 0-3.409 0l-1.71 1.71a2 2 0 0 1-2.828 0 2 2 0 0 1 0-2.828l2.823-2.762" /> </svg>दान करें</a></div>
+</div></header>
+
+<section class="hero"><div class="w">
+  <div class="hv" data-notext="1" data-art="darshan" data-cap="प्रतिनिधि चित्र · यहाँ श्री हनुमान जी के असली दर्शन की फ़ोटो"><div class="ov"><h1>जय श्री राम · जय बजरंगबली</h1><p>श्री हनुमान जी व राम दरबार के दर्शन, आरती, पाठ और सेवा — एक ही स्थान पर।</p></div><div class="dots"><i></i><i></i><i></i><i></i></div></div>
+  <div class="card today"><div class="status"><i></i>मंदिर अभी खुला है · संध्या दर्शन</div>
+    <div class="next"><small>अगली आरती</small><b>संध्या आरती · 6:30 PM</b><span>दीप, शंख-ध्वनि व सामूहिक चालीसा पाठ</span><div class="cd"><div>00<small>घंटे</small></div><div>24<small>मिनट</small></div><div>51<small>सेकंड</small></div></div></div>
+    <div class="qa"><a><span class="ic"><svg class="i" style="width:18px;height:18px" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="M16.247 7.761a6 6 0 0 1 0 8.478" /> <path d="M19.075 4.933a10 10 0 0 1 0 14.134" /> <path d="M4.925 19.067a10 10 0 0 1 0-14.134" /> <path d="M7.753 16.239a6 6 0 0 1 0-8.478" /> <circle cx="12" cy="12" r="2" /> </svg></span>लाइव दर्शन</a><a><span class="ic"><svg class="i" style="width:18px;height:18px" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="M8 2v3" /> <path d="M16 2v3" /> <rect x="3" y="3" width="18" height="18" rx="2" /> <path d="M3 9h18" /> <path d="m9 15 2 2 4-4" /> </svg></span>पूजा बुक करें</a><a><span class="ic"><svg class="i" style="width:18px;height:18px" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="M12 5v16" /> <path d="M20.001 19A2 2 0 0022 17V5a2 2 0 00-1.999-2L16 3.002A5 5 0 0012 5a5 5 0 00-4-2H4a2 2 0 00-2 2v12a2 2 0 001.999 2H8a5 5 0 014 2 5 5 0 014-2z" /> </svg></span>हनुमान चालीसा</a><a><span class="ic"><svg class="i" style="width:18px;height:18px" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="M12 7v14" /> <path d="M20 11v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-8" /> <path d="M7.5 7a1 1 0 0 1 0-5A4.8 8 0 0 1 12 7a4.8 8 0 0 1 4.5-5 1 1 0 0 1 0 5" /> <rect x="3" y="7" width="18" height="4" rx="1" /> </svg></span>प्रसाद मँगाएँ</a></div>
+    <a class="btn lg" style="width:100%"><svg class="i" style="width:17px;height:17px" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <circle cx="12" cy="12" r="10" /> <path d="M12 6v6l4 2" /> </svg>पूरा दर्शन व आरती समय</a></div>
+</div></section>
+<div class="ticker"><div class="w"><b>ताज़ा सूचना</b><span>मंगलवार व शनिवार को विशेष भीड़ — प्रातः जल्दी पहुँचें</span><span>हनुमान जयंती पर अखंड रामायण पाठ — पंजीकरण खुला</span><span>प्रत्येक शनिवार सायं सुंदरकांड पाठ</span></div></div>
+<section class="stats"><div class="w"><div class="s"><b>365 दिन</b><small>नित्य दर्शन की जानकारी</small></div><div class="s"><b>4 पहर</b><small>दैनिक आरती</small></div><div class="s"><b>40 चौपाई</b><small>हनुमान चालीसा पाठ व अर्थ</small></div><div class="s"><b>12+ उत्सव</b><small>वार्षिक पर्व व मेले</small></div></div></section>
+<div class="mantra">॥ ॐ श्री हनुमते नमः ॥<small>— साहस, सुरक्षा और संकट-नाश हेतु</small></div>
+
+<section class="sec"><div class="w"><div class="eyebrow">दैनिक कार्यक्रम</div><div class="h2">दर्शन व आरती समय</div>
+  <div class="tim"><div class="card tc"><h3><svg class="i" style="width:22px;height:22px" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <circle cx="12" cy="12" r="4" /> <path d="M12 2v2" /> <path d="M12 20v2" /> <path d="m4.93 4.93 1.41 1.41" /> <path d="m17.66 17.66 1.41 1.41" /> <path d="M2 12h2" /> <path d="M20 12h2" /> <path d="m6.34 17.66-1.41 1.41" /> <path d="m19.07 4.93-1.41 1.41" /> </svg>दर्शन समय</h3><div class="tr">प्रातः दर्शन<b>5:00 AM – 12:00 PM</b></div><div class="tr">मध्याह्न विश्राम<b>12:00 – 1:00 PM</b></div><div class="tr">अपराह्न दर्शन<b>1:00 – 5:30 PM</b></div><div class="tr">संध्या दर्शन <span class="now">अभी</span><b>5:30 – 9:00 PM</b></div><div class="tr">रात्रि दर्शन<b>9:00 – 10:30 PM</b></div></div>
+    <div class="card tc"><h3><svg class="i" style="width:22px;height:22px" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="M12 3q1 4 4 6.5t3 5.5a1 1 0 0 1-14 0 5 5 0 0 1 1-3 1 1 0 0 0 5 0c0-2-1.5-3-1.5-5q0-2 2.5-4" /> </svg>आरती समय</h3><div class="tr">मंगला आरती<b>4:30 AM</b></div><div class="tr">श्रृंगार आरती<b>7:00 AM</b></div><div class="tr">भोग आरती<b>11:30 AM</b></div><div class="tr">संध्या आरती<b>6:30 PM</b></div><div class="tr">शयन आरती<b>10:00 PM</b></div></div></div>
+  <div class="note"><svg class="i" style="width:16px;height:16px" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <circle cx="12" cy="12" r="10" /> <path d="M12 16v-4" /> <path d="M12 8h.01" /> </svg>समय पर्व व मेलों पर बदल सकता है · <a style="color:var(--sindoor);font-weight:600">आरती रिमाइंडर WhatsApp पर पाएँ →</a></div></div></section>
+
+<section class="sec"><div class="w"><div class="eyebrow">भक्ति सेवाएँ</div><div class="h2">सेवा, पूजा व प्रसाद</div><p class="lead">घर बैठे संकल्प, चोला अर्पण, सुंदरकांड पाठ या प्रसाद — आपकी सेवा पूरे विधि-विधान से की जाएगी।</p>
+  <div class="seva">
+    <div class="card sv"><span class="tag">लोकप्रिय</span><span class="ic"><svg class="i" style="width:22px;height:22px" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="M12 3q1 4 4 6.5t3 5.5a1 1 0 0 1-14 0 5 5 0 0 1 1-3 1 1 0 0 0 5 0c0-2-1.5-3-1.5-5q0-2 2.5-4" /> </svg></span><b>चोला व सिंदूर अर्पण</b><p>मंगलवार/शनिवार को आपके नाम व गोत्र से चोला अर्पण, वीडियो सहित।</p><div class="pr"><span>₹ 1,100 से</span><a>बुक करें →</a></div></div>
+    <div class="card sv"><span class="ic"><svg class="i" style="width:22px;height:22px" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="M12 5v16" /> <path d="M20.001 19A2 2 0 0022 17V5a2 2 0 00-1.999-2L16 3.002A5 5 0 0012 5a5 5 0 00-4-2H4a2 2 0 00-2 2v12a2 2 0 001.999 2H8a5 5 0 014 2 5 5 0 014-2z" /> </svg></span><b>सुंदरकांड पाठ</b><p>संगीतमय सुंदरकांड पाठ — मंदिर में या आपके घर पर।</p><div class="pr"><span>₹ 2,100 से</span><a>बुक करें →</a></div></div>
+    <div class="card sv"><span class="ic"><svg class="i" style="width:22px;height:22px" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="M12 7v14" /> <path d="M20 11v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-8" /> <path d="M7.5 7a1 1 0 0 1 0-5A4.8 8 0 0 1 12 7a4.8 8 0 0 1 4.5-5 1 1 0 0 1 0 5" /> <rect x="3" y="7" width="18" height="4" rx="1" /> </svg></span><b>प्रसाद सेवा</b><p>बेसन/बूंदी लड्डू प्रसाद, सिंदूर व रक्षा-सूत्र, पूरे भारत में डिलीवरी।</p><div class="pr"><span>₹ 351 से</span><a>मँगाएँ →</a></div></div>
+    <div class="card sv"><span class="ic"><svg class="i" style="width:22px;height:22px" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="M19.414 14.414C21 12.828 22 11.5 22 9.5a5.5 5.5 0 0 0-9.591-3.676.6.6 0 0 1-.818.001A5.5 5.5 0 0 0 2 9.5c0 2.3 1.5 4 3 5.5l5.535 5.362a2 2 0 0 0 2.879.052 2.12 2.12 0 0 0-.004-3 2.124 2.124 0 1 0 3-3 2.124 2.124 0 0 0 3.004 0 2 2 0 0 0 0-2.828l-1.881-1.882a2.41 2.41 0 0 0-3.409 0l-1.71 1.71a2 2 0 0 1-2.828 0 2 2 0 0 1 0-2.828l2.823-2.762" /> </svg></span><b>दान व भंडारा</b><p>भंडारा, गौ-सेवा व मंदिर सेवा हेतु दान — रसीद सहित।</p><div class="pr"><span>कोई भी राशि</span><a>दान करें →</a></div></div>
+  </div></div></section>
+
+<section class="darbar"><div class="w"><div data-art="darbar" data-cap="प्रतिनिधि चित्र · यहाँ श्री राम दरबार की कलाकृति"></div>
+  <div><div class="eyebrow">श्री राम दरबार</div><h2>जहाँ राम, वहाँ हनुमान</h2><p>श्री राम, माता सीता, लक्ष्मण जी और चरणों में विराजमान हनुमान जी — राम दरबार भक्ति, मर्यादा और सेवा का सबसे सुंदर रूप है। यहाँ पढ़ें स्तुतियाँ, कथाएँ और राम नाम की महिमा।</p>
+    <div class="doha">राम काज कीन्हे बिनु मोहि कहाँ बिश्राम ॥</div>
+    <div class="dl"><a>श्री राम स्तुति <svg class="i" style="width:16px;height:16px" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="m9 18 6-6-6-6" /> </svg></a><a>राम रक्षा स्तोत्र <svg class="i" style="width:16px;height:16px" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="m9 18 6-6-6-6" /> </svg></a><a>राम कथा व प्रसंग <svg class="i" style="width:16px;height:16px" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="m9 18 6-6-6-6" /> </svg></a><a>राम नवमी उत्सव <svg class="i" style="width:16px;height:16px" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="m9 18 6-6-6-6" /> </svg></a></div>
+    <div class="rn"><b>1,08,432</b><span>भक्तों द्वारा आज लिखे गए "राम" नाम (डेमो)<br><a style="color:var(--marigold);font-weight:600">आप भी राम नाम लिखें →</a></span></div></div></div></section>
+
+<section class="sec"><div class="w"><div class="eyebrow">पाठ व भजन</div><div class="h2">सुनें, पढ़ें और साथ गाएँ</div>
+  <div class="audio">
+    <div class="card au"><div data-art="book" data-cap="0"></div><b>हनुमान चालीसा</b><small>पाठ · अर्थ सहित · 9:40</small><div class="pl"><i>▶</i><span class="bar"><span></span></span></div></div>
+    <div class="card au"><div data-art="darshan" data-cap="0"></div><b>बजरंग बाण</b><small>पाठ · 6:15</small><div class="pl"><i>▶</i><span class="bar"><span style="width:0"></span></span></div></div>
+    <div class="card au"><div data-art="darbar" data-cap="0"></div><b>सुंदरकांड</b><small>संपूर्ण पाठ · 2:10:00</small><div class="pl"><i>▶</i><span class="bar"><span style="width:0"></span></span></div></div>
+    <div class="card au"><div data-art="diya" data-cap="0"></div><b>हनुमान जी की आरती</b><small>आरती कीजै हनुमान लला की · 4:05</small><div class="pl"><i>▶</i><span class="bar"><span style="width:0"></span></span></div></div>
+    <div class="card au"><div data-art="temple" data-cap="0"></div><b>श्री राम स्तुति</b><small>श्री रामचंद्र कृपालु भजु मन · 5:20</small><div class="pl"><i>▶</i><span class="bar"><span style="width:0"></span></span></div></div>
+  </div></div></section>
+
+<section class="sec"><div class="w"><div class="eyebrow">उत्सव कैलेंडर</div><div class="h2">आगामी पर्व व विशेष दिन</div>
+  <div class="fest">
+    <div class="card fe"><div class="top"><b>मंगल–शनि</b><small>हर सप्ताह</small></div><div class="bd"><h4>विशेष हनुमान दर्शन</h4><p>चोला अर्पण, चालीसा पाठ व विशेष श्रृंगार।</p><a>विवरण →</a></div></div>
+    <div class="card fe"><div class="top"><b>जन–फर</b><small>2027</small></div><div class="bd"><h4>माघ मेला</h4><p>संगम स्नान के बाद दर्शन हेतु भारी भीड़ — यात्रा गाइड पढ़ें।</p><a>गाइड →</a></div></div>
+    <div class="card fe"><div class="top"><b>चैत्र</b><small>शुक्ल नवमी</small></div><div class="bd"><h4>श्री राम नवमी</h4><p>राम जन्मोत्सव, राम दरबार श्रृंगार व भजन संध्या।</p><a>विवरण →</a></div></div>
+    <div class="card fe"><div class="top"><b>चैत्र</b><small>पूर्णिमा</small></div><div class="bd"><h4>श्री हनुमान जयंती</h4><p>अखंड रामायण, भंडारा व विशेष आरती।</p><a>विवरण →</a></div></div>
+  </div></div></section>
+
+<section class="sec"><div class="w"><div class="eyebrow">यात्रा मार्गदर्शिका</div><div class="h2">दर्शन की योजना बनाएँ</div>
+  <div class="visit"><div class="map"><svg viewBox="0 0 600 360" preserveAspectRatio="none"><rect width="600" height="360" fill="#EFE3CC"/><path d="M0 250 Q150 210 300 240 T600 220 V360 H0Z" fill="#9CC0D6"/><path d="M320 0 Q300 120 330 240" stroke="#9CC0D6" stroke-width="26" fill="none"/><g stroke="#fff" stroke-width="6"><path d="M0 120 H600 M180 0 V360 M450 0 V360"/></g><g stroke="#F6E9D2" stroke-width="3"><path d="M0 60 H600 M0 180 H600 M90 0 V360 M540 0 V360"/></g></svg><div class="pin">📍 मंदिर (पता यहाँ)</div><a class="btn sm" style="position:absolute;left:16px;bottom:16px"><svg class="i" style="width:14px;height:14px" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <polygon points="3 11 22 2 13 21 11 13 3 11" /> </svg>Google Maps पर खोलें</a></div>
+    <div class="card how"><h3>कैसे पहुँचें</h3><div class="hw"><span class="ic"><svg class="i" style="width:18px;height:18px" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="M8 3.1V7a4 4 0 0 0 8 0V3.1" /> <path d="m9 15-1-1" /> <path d="m15 15 1-1" /> <path d="M9 19c-2.8 0-5-2.2-5-5v-4a8 8 0 0 1 16 0v4c0 2.8-2.2 5-5 5Z" /> <path d="m8 19-2 3" /> <path d="m16 19 2 3" /> </svg></span>नज़दीकी रेलवे स्टेशन<b>— किमी</b></div><div class="hw"><span class="ic"><svg class="i" style="width:18px;height:18px" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="M17.8 19.2 16 11l3.5-3.5C21 6 21.5 4 21 3c-1-.5-3 0-4.5 1.5L13 8 4.8 6.2c-.5-.1-.9.1-1.1.5l-.3.5c-.2.5-.1 1 .3 1.3L9 12l-2 3H4l-1 1 3 2 2 3 1-1v-3l3-2 3.5 5.3c.3.4.8.5 1.3.3l.5-.2c.4-.3.6-.7.5-1.2z" /> </svg></span>नज़दीकी हवाई अड्डा<b>— किमी</b></div><div class="hw"><span class="ic"><svg class="i" style="width:18px;height:18px" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="M8 6v6" /> <path d="M15 6v6" /> <path d="M2 12h19.6" /> <path d="M18 18h3s.5-1.7.8-2.8c.1-.4.2-.8.2-1.2 0-.4-.1-.8-.2-1.2l-1.4-5C20.1 6.8 19.1 6 18 6H4a2 2 0 0 0-2 2v10h3" /> <circle cx="7" cy="18" r="2" /> <path d="M9 18h5" /> <circle cx="16" cy="18" r="2" /> </svg></span>बस स्टैंड<b>— किमी</b></div><div class="hw"><span class="ic"><svg class="i" style="width:18px;height:18px" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9A3.7 3.7 0 0 0 2 12v4c0 .6.4 1 1 1h2" /> <circle cx="7" cy="17" r="2" /> <path d="M9 17h6" /> <circle cx="17" cy="17" r="2" /> </svg></span>पार्किंग सुविधा<b>उपलब्ध</b></div>
+      <h3 style="margin-top:16px;font-size:19px">मंदिर नियम</h3><div class="rules"><span>शालीन वस्त्र</span><span>जूते बाहर उतारें</span><span>गर्भगृह में फ़ोटो वर्जित</span><span>कतार का पालन करें</span><span>कीमती सामान सँभालें</span></div></div></div></div></section>
+
+<section class="sec"><div class="w"><div style="display:flex;justify-content:space-between;align-items:flex-end"><div><div class="eyebrow" style="justify-content:flex-start">दर्शन झलकियाँ</div><div class="h2" style="text-align:left">फ़ोटो गैलरी</div></div><a class="btn out sm">पूरी गैलरी →</a></div>
+  <div class="gal"><div data-art="darshan" data-cap="दिव्य श्रृंगार दर्शन"></div><div data-art="temple" data-cap="मंदिर का बाहरी दृश्य"></div><div data-art="diya" data-cap="संध्या आरती"></div><div data-art="darbar" data-cap="राम दरबार"></div><div data-art="sangam" data-cap="संगम तट"></div></div></div></section>
+
+<section class="sec"><div class="w"><div class="eyebrow">ताज़ा आलेख</div><div class="h2">भक्ति, कथा व यात्रा लेख</div>
+  <div class="blog">
+    <div class="card bp"><div data-art="darshan" data-cap="0"></div><div class="bd"><small>इतिहास</small><h4>हनुमान जी के 11 चमत्कारी प्रसंग</h4><p>रामायण से लेकर लोक-कथाओं तक, संकटमोचन की कृपा के प्रसंग।</p><div class="mt"><span>लेखक का नाम</span><span>6 मिनट पढ़ें</span></div></div></div>
+    <div class="card bp"><div data-art="darbar" data-cap="0"></div><div class="bd"><small>राम कथा</small><h4>राम दरबार में हनुमान जी का स्थान क्यों विशेष है</h4><p>सेवा, समर्पण और भक्ति का अर्थ — सरल भाषा में।</p><div class="mt"><span>लेखक का नाम</span><span>5 मिनट पढ़ें</span></div></div></div>
+    <div class="card bp"><div data-art="sangam" data-cap="0"></div><div class="bd"><small>यात्रा गाइड</small><h4>माघ मेला 2027: कैसे पहुँचें, कहाँ रुकें</h4><p>स्नान तिथियाँ, पार्किंग, ठहरने और दर्शन की पूरी जानकारी।</p><div class="mt"><span>लेखक का नाम</span><span>8 मिनट पढ़ें</span></div></div></div>
+  </div></div></section>
+
+<section class="sec"><div class="w"><div class="eyebrow">सामान्य प्रश्न</div><div class="h2">भक्तों के प्रश्न</div>
+  <div class="faq"><div class="card q"><div>दर्शन का सबसे अच्छा समय कौन-सा है?<p>मंगला आरती के बाद प्रातः 5–7 बजे भीड़ कम रहती है। मंगलवार व शनिवार को जल्दी पहुँचें।</p></div><span class="pm">−</span></div><div class="card q"><div>क्या ऑनलाइन पूजा का वीडियो मिलता है?</div><span class="pm">+</span></div><div class="card q"><div>प्रसाद कितने दिनों में पहुँचता है?</div><span class="pm">+</span></div><div class="card q"><div>दान की रसीद व 80G प्रमाण-पत्र कैसे मिलेगा?</div><span class="pm">+</span></div></div>
+  <div class="wa-cta"><svg width="54" height="54" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.6"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/></svg><div><h3>रोज़ के दर्शन व आरती अपडेट WhatsApp पर</h3><p>सुबह का श्रृंगार दर्शन, आरती समय और उत्सव सूचना — सीधे आपके फ़ोन पर।</p></div><a class="btn lg">चैनल से जुड़ें</a></div></div></section>
+
+<footer><div class="w"><div class="fg">
+  <div><div class="logo"><span class="mk"><svg width="26" height="30" viewBox="0 0 26 30"><rect x="2" y="1" width="2.6" height="28" rx="1" fill="#FFF1C9"/><path d="M4.6 2 L24 8 L4.6 15 Z" fill="#FFF1C9"/></svg></span><div><b style="color:#FFE7B8">रामदूत</b><small style="color:#B89B78">भक्ति पोर्टल</small></div></div><p style="margin-top:14px">श्री हनुमान जी व राम दरबार के दर्शन, आरती, पाठ, उत्सव और सेवा की जानकारी — भक्तों के लिए।</p></div>
+  <div><h6>दर्शन</h6><a>दर्शन समय</a><a>आरती</a><a>लाइव दर्शन</a><a>गैलरी</a></div>
+  <div><h6>पाठ व भजन</h6><a>हनुमान चालीसा</a><a>बजरंग बाण</a><a>सुंदरकांड</a><a>राम स्तुति</a></div>
+  <div><h6>सेवा</h6><a>पूजा बुकिंग</a><a>प्रसाद</a><a>दान</a><a>भक्त निवास</a></div>
+  <div><h6>संपर्क</h6><p>📍 पता यहाँ<br>✉️ email@domain.in<br>📞 +91 XXXXX XXXXX</p></div></div>
+  <div class="disc"><span>© 2026 रामदूत भक्ति पोर्टल · गोपनीयता नीति · नियम व शर्तें · रिफ़ंड नीति</span><span>यह एक स्वतंत्र भक्त मार्गदर्शिका है। मंदिर से संबंधित आधिकारिक सूचना हेतु मंदिर प्रशासन से संपर्क करें।</span></div></div></footer>
+<script src="deco.js"></script></body></html>
