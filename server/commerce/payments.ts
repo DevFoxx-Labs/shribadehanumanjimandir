@@ -15,16 +15,42 @@ import { checkoutLines, checkouts, devoteeSessions, otpChallenges, payments, ref
 import { bookUnits, confirmHeldUnits, releaseUnits } from "./capacity.ts";
 import type { PaymentGateway } from "./gateway.ts";
 import { enqueue, type JobHandlers } from "./jobs.ts";
+import { createBookingForLine, markRefundedByLine } from "../seva/bookings.ts";
+import { createDonationForLine, reverseDonationByLine, type FulfilContext, type FulfilResult } from "../daan/donations.ts";
+import { createPrasadOrderForLine, issueInvoiceForCheckout, markPrasadRefundedByLine } from "../prasad/orders.ts";
+
+/**
+ * Fulfilment per line kind, inside the paid transaction (no external calls): a seva line becomes
+ * a booking, a daan line a receipt, a prasad line an order (Phase G). Work that calls out (messages,
+ * gateway) goes to the outbox from inside these. A fulfiler may answer { refund: reason } (a
+ * foreign card for a donation without FCRA): that line alone is refunded.
+ */
+export type Fulfilers = Readonly<Record<string, (tx: Tx, line: typeof checkoutLines.$inferSelect, c: FulfilContext, now: Date) => Promise<FulfilResult | unknown>>>;
+
+const fulfilers: Fulfilers = {
+  seva: (tx, line, c, now) => createBookingForLine(tx, line, c.devoteeId, now),
+  daan: createDonationForLine,
+  prasad: createPrasadOrderForLine,
+};
+
+/**
+ * Steps after every line of a paid checkout is fulfilled, in the same transaction: the prasad
+ * sale document (Phase G). One may ask for lines to be refunded (a delivery fee with nothing
+ * left to deliver).
+ */
+export type Finaliser = (tx: Tx, checkout: typeof checkouts.$inferSelect, lines: readonly (typeof checkoutLines.$inferSelect)[], now: Date) => Promise<{ refund: { lineId: string; reason: string }[] }>;
+const finalisers: readonly Finaliser[] = [issueInvoiceForCheckout];
 
 /** The gateway event, already signature-checked and parsed by the route (lib/server/razorpay.ts). */
 export type GatewayEvent =
-  | { eventId: string; type: "payment.captured"; payment: { id: string; orderId: string; amountPaise: number; currency: string; method: string | null } }
+  | { eventId: string; type: "payment.captured"; payment: { id: string; orderId: string; amountPaise: number; currency: string; method: string | null; international?: boolean | null } }
   | { eventId: string; type: "refund.processed" | "refund.failed"; refund: { id: string; paymentId: string; refundId: string | null } }
   | { eventId: string; type: "other"; name: string };
 
 export type EventResult = "duplicate" | "paid" | "already_recorded" | "refunded_whole" | "refund_updated" | "ignored";
 
-export async function handleGatewayEvent(db: Db, event: GatewayEvent, now: Date): Promise<EventResult> {
+/** `opts.fulfilers` / `opts.finalisers` exist for tests of the generic payment flow; production uses the defaults. */
+export async function handleGatewayEvent(db: Db, event: GatewayEvent, now: Date, opts: { fulfilers?: Fulfilers; finalisers?: readonly Finaliser[] } = {}): Promise<EventResult> {
   return db.transaction(async (tx) => {
     const fresh = await tx
       .insert(webhookEvents)
@@ -33,13 +59,13 @@ export async function handleGatewayEvent(db: Db, event: GatewayEvent, now: Date)
       .returning({ id: webhookEvents.id });
     if (fresh.length === 0) return "duplicate";
 
-    if (event.type === "payment.captured") return capture(tx, event.payment, now);
+    if (event.type === "payment.captured") return capture(tx, event.payment, now, opts.fulfilers ?? fulfilers, opts.finalisers ?? finalisers);
     if (event.type === "refund.processed" || event.type === "refund.failed") return refundUpdate(tx, event, now);
     return "ignored";
   });
 }
 
-async function capture(tx: Tx, p: Extract<GatewayEvent, { type: "payment.captured" }>["payment"], now: Date): Promise<EventResult> {
+async function capture(tx: Tx, p: Extract<GatewayEvent, { type: "payment.captured" }>["payment"], now: Date, fulfil: Fulfilers, finish: readonly Finaliser[]): Promise<EventResult> {
   // Same payment seen again under another event id (order.paid + payment.captured): nothing to do.
   const [seen] = await tx.select({ id: payments.id }).from(payments).where(and(eq(payments.gateway, "razorpay"), eq(payments.gatewayPaymentId, p.id))).limit(1);
   if (seen) return "already_recorded";
@@ -63,14 +89,28 @@ async function capture(tx: Tx, p: Extract<GatewayEvent, { type: "payment.capture
     if (line.poolId) ok = line.holding ? await confirmHeldUnits(tx, line.poolId, line.qty) : await bookUnits(tx, line.poolId, line.qty);
     if (ok) {
       await tx.update(checkoutLines).set({ status: "confirmed", holding: false }).where(eq(checkoutLines.id, line.id));
+      const ctx: FulfilContext = { devoteeId: checkout.devoteeId, paymentId: payment.id, gatewayPaymentId: p.id, method: p.method?.slice(0, 30) ?? null, international: p.international ?? null, checkout };
+      const result = (await fulfil[line.kind]?.(tx, line, ctx, now)) as FulfilResult | undefined;
+      if (result && typeof result === "object" && "refund" in result) await refundLine(tx, payment.id, line, result.refund, now);
     } else {
       // Sold out after payment (D6): refund just this line, automatically.
-      await tx.update(checkoutLines).set({ status: "refund_pending", holding: false }).where(eq(checkoutLines.id, line.id));
-      const [r] = await tx.insert(refunds).values({ paymentId: payment.id, lineId: line.id, amountPaise: line.amountPaise, reason: "sold_out_after_payment", createdAt: now, updatedAt: now }).returning({ id: refunds.id });
-      await enqueue(tx, "refund.issue", { refundId: r.id }, { dedupeKey: `refund:${r.id}` });
+      await refundLine(tx, payment.id, line, "sold_out_after_payment", now);
+    }
+  }
+  for (const step of finish) {
+    const { refund } = await step(tx, checkout, lines, now);
+    for (const r of refund) {
+      const line = lines.find((l) => l.id === r.lineId);
+      if (line) await refundLine(tx, payment.id, line, r.reason, now);
     }
   }
   return "paid";
+}
+
+async function refundLine(tx: Tx, paymentId: string, line: typeof checkoutLines.$inferSelect, reason: string, now: Date) {
+  await tx.update(checkoutLines).set({ status: "refund_pending", holding: false }).where(eq(checkoutLines.id, line.id));
+  const [r] = await tx.insert(refunds).values({ paymentId, lineId: line.id, amountPaise: line.amountPaise, reason, createdAt: now, updatedAt: now }).returning({ id: refunds.id });
+  await enqueue(tx, "refund.issue", { refundId: r.id }, { dedupeKey: `refund:${r.id}` });
 }
 
 async function refundWhole(tx: Tx, paymentId: string, amountPaise: number, reason: string, now: Date) {
@@ -87,7 +127,12 @@ async function refundUpdate(tx: Tx, event: Extract<GatewayEvent, { type: "refund
     .where(where)
     .returning({ lineId: refunds.lineId });
   if (!r) return "ignored";
-  if (r.lineId && status === "processed") await tx.update(checkoutLines).set({ status: "refunded" }).where(eq(checkoutLines.id, r.lineId));
+  if (r.lineId && status === "processed") {
+    await tx.update(checkoutLines).set({ status: "refunded" }).where(eq(checkoutLines.id, r.lineId));
+    await markRefundedByLine(tx, r.lineId, now);
+    await reverseDonationByLine(tx, r.lineId, now);
+    await markPrasadRefundedByLine(tx, r.lineId, now);
+  }
   return "refund_updated";
 }
 

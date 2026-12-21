@@ -19,7 +19,11 @@ import { ensurePool } from "../server/commerce/capacity.ts";
 import { makeCatalog } from "../server/commerce/catalog.ts";
 import { ensureGatewayOrder, getOwnCheckout, quoteBasket, SoldOutError, startCheckout } from "../server/commerce/checkout.ts";
 import { runDueJobs } from "../server/commerce/jobs.ts";
-import { expireCheckouts, handleGatewayEvent, purgeExpired, refundJobs } from "../server/commerce/payments.ts";
+import { expireCheckouts, handleGatewayEvent as handleWithModules, purgeExpired, refundJobs } from "../server/commerce/payments.ts";
+
+// These tests cover the generic payment flow with fixture lines, so no module fulfils them
+// (the seva and daan fulfilers have their own tests in seva/daan.test.mjs).
+const handleGatewayEvent = (db, event, now) => handleWithModules(db, event, now, { fulfilers: {}, finalisers: [] });
 
 const key = randomBytes(32);
 const T0 = new Date("2027-01-10T04:00:00Z");
@@ -70,11 +74,11 @@ function fakeGateway({ timeoutAfterRefund = false } = {}) {
 const SEVA = { chola: { hi: "चोला", en: "Chola", paise: 1100_00, pool: "seva:chola:sat" } };
 const catalog = makeCatalog([
   {
-    kind: "seva",
+    kind: "prasad",
     async price(_db, line) {
       const item = SEVA[line.ref];
       if (!item) throw new InputError("ref", "unavailable");
-      return { kind: "seva", ref: line.ref, titleHi: item.hi, titleEn: item.en, unitPaise: item.paise, qty: line.qty, poolKey: item.pool, needsAddress: false, details: null };
+      return { kind: "prasad", ref: line.ref, titleHi: item.hi, titleEn: item.en, unitPaise: item.paise, qty: line.qty, poolKey: item.pool, needsAddress: false, details: null };
     },
   },
   {
@@ -205,7 +209,7 @@ test("checkout: the server prices every line; a tampered price is ignored; switc
   await ensurePool(db, SEVA.chola.pool, 10);
   const d = await signedIn(db);
   const lines = [
-    { kind: "seva", ref: "chola", qty: 2, unitPaise: 1, amountPaise: 1, price: 1 },
+    { kind: "prasad", ref: "chola", qty: 2, unitPaise: 1, amountPaise: 1, price: 1 },
     { kind: "daan", ref: "bhandara", qty: 1, details: { rupees: "501" } },
   ];
   const quote = await quoteBasket(db, catalog, { lines }, T0);
@@ -215,7 +219,7 @@ test("checkout: the server prices every line; a tampered price is ignored; switc
 
   await assert.rejects(startCheckout(db, catalog, d.id, { lines: [{ kind: "prasad", ref: "laddoo", qty: 1 }], idempotencyKey: idem() }, meta()), InputError);
   await assert.rejects(startCheckout(db, catalog, d.id, { lines: [{ kind: "daan", ref: "x", qty: 1, details: { rupees: "-1" } }], idempotencyKey: idem() }, meta()), InputError);
-  await assert.rejects(startCheckout(db, catalog, d.id, { lines: [{ kind: "seva", ref: "chola", qty: 1.5 }], idempotencyKey: idem() }, meta()), InputError);
+  await assert.rejects(startCheckout(db, catalog, d.id, { lines: [{ kind: "prasad", ref: "chola", qty: 1.5 }], idempotencyKey: idem() }, meta()), InputError);
   // An 80G daan needs an address (minimisation: otherwise none is stored).
   await assert.rejects(startCheckout(db, catalog, d.id, { lines: [{ kind: "daan", ref: "x", qty: 1, details: { rupees: "100", receipt80g: true } }], idempotencyKey: idem() }, meta()), /address|required/);
   const withAddress = await startCheckout(db, catalog, d.id, { lines: [{ kind: "daan", ref: "x", qty: 1, details: { rupees: "100", receipt80g: true } }], address: { name: "A Devotee", line1: "1 Temple Road", city: "Prayagraj", state: "UP", pincode: "211001" }, idempotencyKey: idem() }, meta());
@@ -233,7 +237,7 @@ test("checkout: a double click (same idempotency key) gives one checkout, one ho
   const poolId = await ensurePool(db, SEVA.chola.pool, 10);
   const d = await signedIn(db);
   const gw = fakeGateway();
-  const input = { lines: [{ kind: "seva", ref: "chola", qty: 1 }], idempotencyKey: idem() };
+  const input = { lines: [{ kind: "prasad", ref: "chola", qty: 1 }], idempotencyKey: idem() };
   const [a, b] = await Promise.all([startCheckout(db, catalog, d.id, input, meta()), startCheckout(db, catalog, d.id, input, meta())]);
   assert.equal(a.id, b.id);
   const [pool] = await db.select().from(capacityPools).where(eq(capacityPools.id, poolId));
@@ -259,7 +263,7 @@ test("capacity race: 100 parallel checkouts for 10 places → exactly 10 holds, 
     const [d] = await db.insert(devotees).values({ phone: `+9198123${String(45000 + i).padStart(5, "0")}`, phoneVerifiedAt: T0 }).returning();
     people.push(d);
   }
-  const results = await Promise.allSettled(people.map((d) => startCheckout(db, catalog, d.id, { lines: [{ kind: "seva", ref: "chola", qty: 1 }], idempotencyKey: idem() }, meta())));
+  const results = await Promise.allSettled(people.map((d) => startCheckout(db, catalog, d.id, { lines: [{ kind: "prasad", ref: "chola", qty: 1 }], idempotencyKey: idem() }, meta())));
   assert.equal(results.filter((r) => r.status === "fulfilled").length, 10);
   assert.ok(results.filter((r) => r.status === "rejected").every((r) => r.reason instanceof SoldOutError));
   const [pool] = await db.select().from(capacityPools).where(eq(capacityPools.id, poolId));
@@ -275,7 +279,7 @@ test("webhook: a mixed basket is paid once; replays and the same payment under a
   const poolId = await ensurePool(db, SEVA.chola.pool, 10);
   const d = await signedIn(db);
   const gw = fakeGateway();
-  const c = await startCheckout(db, catalog, d.id, { lines: [{ kind: "seva", ref: "chola", qty: 2 }, { kind: "daan", ref: "bhandara", qty: 1, details: { rupees: "501" } }], idempotencyKey: idem() }, meta());
+  const c = await startCheckout(db, catalog, d.id, { lines: [{ kind: "prasad", ref: "chola", qty: 2 }, { kind: "daan", ref: "bhandara", qty: 1, details: { rupees: "501" } }], idempotencyKey: idem() }, meta());
   const { orderId, amountPaise } = await ensureGatewayOrder(db, gw, d.id, c.id, T0);
 
   assert.equal(await handleGatewayEvent(db, captured("evt_1", orderId, amountPaise, "pay_A"), at(1000)), "paid");
@@ -284,7 +288,7 @@ test("webhook: a mixed basket is paid once; replays and the same payment under a
 
   const own = await getOwnCheckout(db, d.id, c.id);
   assert.equal(own.checkout.status, "paid");
-  assert.deepEqual(own.lines.map((l) => [l.kind, l.status, l.amountPaise]), [["seva", "confirmed", 2200_00], ["daan", "confirmed", 501_00]]);
+  assert.deepEqual(own.lines.map((l) => [l.kind, l.status, l.amountPaise]), [["prasad", "confirmed", 2200_00], ["daan", "confirmed", 501_00]]);
   assert.equal((await db.select().from(payments)).length, 1);
   const [pool] = await db.select().from(capacityPools).where(eq(capacityPools.id, poolId));
   assert.deepEqual([pool.held, pool.booked], [0, 2]);
@@ -299,7 +303,7 @@ test("webhook: wrong amount, a second payment and an unknown order are refunded 
   await ensurePool(db, SEVA.chola.pool, 10);
   const d = await signedIn(db);
   const gw = fakeGateway();
-  const c = await startCheckout(db, catalog, d.id, { lines: [{ kind: "seva", ref: "chola", qty: 1 }], idempotencyKey: idem() }, meta());
+  const c = await startCheckout(db, catalog, d.id, { lines: [{ kind: "prasad", ref: "chola", qty: 1 }], idempotencyKey: idem() }, meta());
   const { orderId } = await ensureGatewayOrder(db, gw, d.id, c.id, T0);
 
   assert.equal(await handleGatewayEvent(db, captured("e1", orderId, 1_00, "pay_low"), T0), "refunded_whole");
@@ -322,18 +326,18 @@ test("D6: paid after the hold expired and the slot sold out → only that line i
   const poolId = await ensurePool(db, SEVA.chola.pool, 1);
   const late = await signedIn(db);
   const gw = fakeGateway();
-  const c = await startCheckout(db, catalog, late.id, { lines: [{ kind: "seva", ref: "chola", qty: 1 }, { kind: "daan", ref: "bhandara", qty: 1, details: { rupees: "251" } }], idempotencyKey: idem() }, meta());
+  const c = await startCheckout(db, catalog, late.id, { lines: [{ kind: "prasad", ref: "chola", qty: 1 }, { kind: "daan", ref: "bhandara", qty: 1, details: { rupees: "251" } }], idempotencyKey: idem() }, meta());
   const { orderId, amountPaise } = await ensureGatewayOrder(db, gw, late.id, c.id, T0);
 
   // 16 minutes pass: the hold is released and someone else takes the only place.
   assert.equal(await expireCheckouts(db, at(16 * 60_000)), 1);
   const other = await signedIn(db, "+919812345699");
-  await startCheckout(db, catalog, other.id, { lines: [{ kind: "seva", ref: "chola", qty: 1 }], idempotencyKey: idem() }, meta(at(16 * 60_000)));
+  await startCheckout(db, catalog, other.id, { lines: [{ kind: "prasad", ref: "chola", qty: 1 }], idempotencyKey: idem() }, meta(at(16 * 60_000)));
 
   // The late payment still arrives.
   assert.equal(await handleGatewayEvent(db, captured("late", orderId, amountPaise), at(17 * 60_000)), "paid");
   const own = await getOwnCheckout(db, late.id, c.id);
-  assert.deepEqual(own.lines.map((l) => [l.kind, l.status]), [["seva", "refund_pending"], ["daan", "confirmed"]]);
+  assert.deepEqual(own.lines.map((l) => [l.kind, l.status]), [["prasad", "refund_pending"], ["daan", "confirmed"]]);
   const [pool] = await db.select().from(capacityPools).where(eq(capacityPools.id, poolId));
   assert.deepEqual([pool.held, pool.booked], [1, 0], "the other devotee's hold is untouched; never over capacity");
 
@@ -375,8 +379,8 @@ test("retention: expired holds are released; old codes, dead sessions and abando
   const poolId = await ensurePool(db, SEVA.chola.pool, 5);
   const d = await signedIn(db);
   const gw = fakeGateway();
-  const abandoned = await startCheckout(db, catalog, d.id, { lines: [{ kind: "seva", ref: "chola", qty: 2 }], idempotencyKey: idem() }, meta());
-  const paid = await startCheckout(db, catalog, d.id, { lines: [{ kind: "seva", ref: "chola", qty: 1 }], idempotencyKey: idem() }, meta());
+  const abandoned = await startCheckout(db, catalog, d.id, { lines: [{ kind: "prasad", ref: "chola", qty: 2 }], idempotencyKey: idem() }, meta());
+  const paid = await startCheckout(db, catalog, d.id, { lines: [{ kind: "prasad", ref: "chola", qty: 1 }], idempotencyKey: idem() }, meta());
   const { orderId, amountPaise } = await ensureGatewayOrder(db, gw, d.id, paid.id, T0);
   await handleGatewayEvent(db, captured("p", orderId, amountPaise), at(60_000));
 

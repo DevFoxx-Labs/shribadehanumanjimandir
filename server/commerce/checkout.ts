@@ -67,8 +67,12 @@ function parseInput(input: unknown) {
   return r.data;
 }
 
-/** Re-prices every line (used by the basket page too: prices shown are always the server's). */
-export async function priceLines(db: Db, catalog: Catalog, lines: readonly z.infer<typeof lineSchema>[], now: Date): Promise<{ lines: PricedLine[]; totalPaise: number; needsAddress: boolean }> {
+/**
+ * Re-prices every line (used by the basket page too: prices shown are always the server's).
+ * `lines` = the devotee's lines in order, then the lines the server adds (delivery fee); the
+ * first `clientCount` match the basket one to one.
+ */
+export async function priceLines(db: Db, catalog: Catalog, lines: readonly z.infer<typeof lineSchema>[], now: Date): Promise<{ lines: PricedLine[]; clientCount: number; totalPaise: number; needsAddress: boolean }> {
   const priced: PricedLine[] = [];
   for (const [i, line] of lines.entries()) {
     const entry = catalog.get(line.kind);
@@ -78,7 +82,15 @@ export async function priceLines(db: Db, catalog: Catalog, lines: readonly z.inf
     lineAmount(p.unitPaise, p.qty);
     priced.push(p);
   }
-  return { lines: priced, totalPaise: sumPaise(priced.map((p) => p.unitPaise * p.qty)), needsAddress: priced.some((p) => p.needsAddress) };
+  const clientCount = priced.length;
+  for (const entry of catalog.values()) {
+    if (!entry.extras) continue;
+    for (const x of await entry.extras(db, priced.slice(0, clientCount), now)) {
+      lineAmount(x.unitPaise, x.qty);
+      priced.push(x);
+    }
+  }
+  return { lines: priced, clientCount, totalPaise: sumPaise(priced.map((p) => p.unitPaise * p.qty)), needsAddress: priced.some((p) => p.needsAddress) };
 }
 
 export async function quoteBasket(db: Db, catalog: Catalog, input: unknown, now: Date) {
@@ -98,6 +110,7 @@ export async function startCheckout(db: Db, catalog: Catalog, devoteeId: string,
 
   const quote = await priceLines(db, catalog, data.lines, now);
   if (quote.needsAddress && !data.address) throw new InputError("address", "required");
+  for (const entry of catalog.values()) await entry.checkAddress?.(db, quote.lines, quote.needsAddress ? (data.address ?? null) : null);
 
   try {
     return await db.transaction(async (tx) => {

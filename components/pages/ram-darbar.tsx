@@ -74,6 +74,11 @@ export function RamDarbarPage({ locale }: { locale: Locale }) {
               {r.stutis.library[locale]}
               <Icon icon={ArrowRight02Icon} size={18} />
             </NavLink>
+            {/* Ram naam lekhan (Plan I): NavLink renders nothing while the module is off. */}
+            <NavLink route="ramNaam" locale={locale} comingSoon={m.comingSoon} className={buttonVariants({ variant: "outline" })}>
+              {m.nav.ramNaam}
+              <Icon icon={ArrowRight02Icon} size={18} />
+            </NavLink>
           </div>
         </PanelCard>
       </div>

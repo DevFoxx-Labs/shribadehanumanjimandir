@@ -2,6 +2,285 @@
 
 Newest first. Never rewrite an entry; a correction is a new entry with `Corrects: <date> — …`.
 
+## 2026-12-22 — Portal › Phase I (batch 3): Form 10BD/10BE in the account, public donation figures
+
+- **Type:** Feature (High risk tier for 10BE: a file upload carrying name, PAN and address; Medium for the public figures)
+- **Owner decisions (2026-12-22):** batch 3 = Form 10BE certificates + the transparency page. The page shows **income by fund only** (from issued receipts; no names, single gifts or small counts; nothing typed in by hand). Monthly daan, when built, = a monthly reminder + pay link through the normal checkout (no auto-debit) — not built yet.
+- **Legal fact checked, not assumed:** Form 10BE is generated on the income-tax e-filing portal, one PDF per donor, after the trust files Form 10BD (incometax.gov.in help "Form 10BD/10BE"). So the portal **never makes its own 10BE**: staff record the 10BD (ARN + date) and attach each donor's portal PDF.
+- **Threat model (abuse → defence → layer):**
+  - One donor's certificate (name, PAN, address) landing in another's account → staff type the last 4 of the PAN printed on the certificate; the server accepts only if this devotee has a standing 80G receipt that year with that PAN ending; same error for unknown devotee and mismatch (prevent; tests + browser check).
+  - Malicious file → PDF only (magic bytes + %%EOF), ≤ 1 MB checked from Content-Length before the body is read and again on the bytes, no /JavaScript, /JS, /Launch, /EmbeddedFile, /RichMedia, /XFA; served only as `attachment` with `CSP: sandbox; default-src 'none'`, nosniff, no-store (prevent; tests + verify).
+  - Another devotee downloading it (IDOR) → owner check in the query, only the newest certificate per year + PAN, same 404 for unknown and foreign ids, 30/h per devotee (prevent; tests + browser check).
+  - Upload by the wrong staff or a forged request → route handler checks admin flag, donations flag, same origin, session + 2FA and `tenbe.manage` (admin, accounts only) before reading the body (prevent; verify: forged session 401, other origin 403).
+  - Records changed after the fact → `tenbd_filings` append-only (trigger; a revision is a new row); `tenbe_certificates` never updated (trigger), deleted only by erasure; every filing and upload in the audit log in the same transaction, with the masked PAN and SHA-256 only (prevent + detect).
+  - Leaking PAN in messages → `notify.tenbe` carries only the year and the account link (test checks no PAN/file in any message).
+  - Re-identifying a donor from the public figures → funds with < 5 gifts merge into "other funds", or are left out of every figure when that group is < 5 too (so no total minus another reveals it); months below 5 merge into ranges; cancelled/refunded receipts out; no names (prevent; tests + browser check).
+  - Page on without receipts behind it → `features.transparency` = donations on + `FEATURE_TRANSPARENCY`; `proxy.ts` 404s `/(en/)?paardarshita` and `/admin/hisaab/10be` when off (prevent; verify off/on).
+- **What changed:**
+  - **DB:** `0013_phase_i_tenbe.sql` (additive: `tenbd_filings`, `tenbe_certificates` with the PDF as bytea, checks) + `0014_phase_i_tenbe_guards.sql` (triggers). Applied to local PGlite only.
+  - **Services:** `server/daan/tenbe.ts` (record filing, donors list, attach, own list, own PDF), `server/daan/transparency.ts` (pure `summariseIncome` + `publicIncome`, months in IST), `server/notify/tenbe.ts` (email + WhatsApp `tenbe_ready`). Receipt cancel now also refreshes the figures tag.
+  - **Admin:** `/admin/hisaab/10be` (record 10BD / revision, 80G donors per devotee + PAN with masked PAN, attach/replace via `TenbeUpload`), upload route `/admin/hisaab/10be/upload`, link from `/admin/hisaab`. New permission `tenbe.manage`.
+  - **Donor:** `/khata/daan` shows "Form 10BE" per year + PAN (ready / not ready) with a download; route `/khata/daan/10be/[id]`.
+  - **Public:** `/paardarshita` + `/en/paardarshita` (static, cached hours; "not available" cached for minutes only), footer link, link from `/daan`.
+  - **Rights:** export adds `form10BE` (year, masked PAN, date; not the file) + summary PDF section; erasure deletes the 10BE copies (the original stays on the portal; receipts stay).
+  - **Legal:** Privacy Notice 1.9 (10BE copies: purpose, storage, matching, retention; public figures are not personal data).
+  - **Config:** `FEATURE_TRANSPARENCY`, `AISENSY_CAMPAIGN_TENBE_READY` in `.env.example`.
+- **Verified:** `npm run lint` clean; `tsc --noEmit` clean; tests 159/159 (new `tests/tenbe.test.mjs` 6, site +1); build off + verify **766 passed**; build all-on (local PGlite, fake keys, local test donations) + verify with `TRANSPARENCY_EXPECTED=true` and every other flag **861 passed**; headless Edge at 360 px: figures page shows the standing total of the big fund and only the count of the left-out 1-gift fund, no names/PAN/cookie; en page; staff 2FA → record 10BD → a wrong PAN ending refused → right one attached; donor sees "ready" and downloads a sandboxed PDF attachment; another devotee and a signed-out visitor get 404; no third-party request; no overflow. `npm audit --omit=dev` 0. No new packages.
+- **Fixed during the check:** a PGlite build has no DB, so the page cached "not available" for an hour; that result is now cached for minutes. The route's own sandbox CSP was overridden by the site CSP; it is now set in `next.config.ts`.
+- **Not verified:** a real portal-generated 10BE PDF (our PDF filter could refuse one that embeds e.g. a signature attachment); real messages (owner keys/template).
+- **Open / follow-ups:** known-gaps #81–#86; owner-todo "2026-12-22 — Phase I batch 3".
+
+## 2026-12-22 — Portal › Phase I (batch 2): event sign-ups with capacity and an auto-confirming waitlist
+
+- **Type:** Feature (Medium risk tier: a new public write path, a new personal-data table, staff powers over devotees' places)
+- **Owner decisions (2026-12-22):** batch 2 = events + waitlist (PRD UTSAV-13: free sign-ups for bhandara volunteers, akhand path participants…). Waitlist rule = **auto-confirm + notify**: when a place frees up, the oldest waitlisted person is confirmed at once and told by email/WhatsApp through the booking channels. Monthly daan + Form 10BE and the transparency dashboard stay deferred.
+- **Threat model (abuse → defence → layer):**
+  - Two devotees taking the last place at once, or counters drifting → every change locks the event row (`FOR UPDATE`) and updates `confirmed`/`waitlisted` with the registration in one transaction; DB CHECKs `confirmed <= capacity`, `waitlisted <= waitlist_max`; a partial UNIQUE index allows one active sign-up per devotee per event (prevent; 30-devotee race test).
+  - Cancelling someone else's sign-up → the cancel UPDATE is `WHERE id AND devotee_id AND status active`; the devotee comes from the session, never the form (prevent; test).
+  - Sign-up spam / hoarding places → sign-in required, throttle 20 per 15 min per devotee, at most 20 active sign-ups, name allow-list 1–60 letters (prevent; tests).
+  - Module switched off but reachable → `features.events` (official + `FEATURE_EVENTS` + a money module for sign-in); `proxy.ts` 404s `/(en/)?karyakram*`, `/(en/)?khata/karyakram`, `/admin/karyakram`; every action calls `eventsContext()` / checks the flag (prevent; verify off/on).
+  - Staff misuse → new action `events.manage` (admin, temple_staff, seva_manager only); every change audited in the same transaction; capacity can't drop below the confirmed count, nor the waitlist below its length; times and slug are locked once anyone has signed up; cancelling needs a reason and a ticked confirmation and tells everyone (prevent + detect; tests).
+  - Personal data leaking → staff see masked phones (`+91 97xxxxxNN`) and no export; messages carry only the name, title and time; rows are deleted 90 days after the event; erasure releases the devotee's places (promoting the waitlist) and deletes the rows; sign-up pages are private (noindex + no-store) (prevent; tests + verify).
+- **What changed:**
+  - **DB:** migration `0012_phase_i_events.sql` (additive): `events`, `event_registrations` (checks, partial unique, queue index). Applied to local PGlite only.
+  - **Service:** `server/events/events.ts` (one write path: create/update/publish/cancel for staff; register, cancel, my sign-ups for devotees; promote oldest-first; `releaseForErasure`; `purgeRegistrations`). Messages: `server/notify/events.ts` (`notify.event` job, 4 kinds, 4 AiSensy campaigns in env).
+  - **Pages:** `/karyakram` (static list, cached `events` tag) + `/karyakram/[slug]` (live places, sign-up form or sign-in) + `/khata/karyakram` (status, waitlist number, cancel via AlertDialog), all hi + en; link from `/utsav`; khata tab.
+  - **Admin:** `/admin/karyakram` (list, draft) and `/admin/karyakram/[id]` (publish/hide, edit, queue in order with masked phones, cancel with reason); dashboard tile.
+  - **Rights:** `exportData` adds `eventSignUps`, the summary PDF a section, `eraseAccount` calls `releaseForErasure`. Cron purge adds `eventSignUps`.
+  - **Legal:** Privacy 1.8 (sign-up data, processors, 90-day deletion), Terms 1.6 ("Volunteer and event sign-ups").
+  - **Config:** `FEATURE_EVENTS`, `AISENSY_CAMPAIGN_EVENT_*` in `.env.example`.
+- **Verified:** `npm run lint` clean; `tsc --noEmit` clean; tests 152/152 (new `tests/events.test.mjs` 7, site +1); build off + verify **757 passed**; build all-on (local PGlite, fake keys) + verify with `EVENTS_EXPECTED=true` and every other flag **824 passed**; headless Edge at 360 px (verify build, local PGlite): staff 2FA sign-in, a close-after-start time refused, draft → publish, list shows it with no price, devotee 1 takes the only place, devotee 2 joins the waitlist (number 1), devotee 1 cancels through the AlertDialog and devotee 2 is confirmed automatically, signed-out page asks to sign in, no horizontal overflow, no third-party request; `npm audit --omit=dev` 0. No new packages.
+- **Fixed during the check:** right after signing up, the event page said "already signed up"; it now states the result ("your place is confirmed" / waitlist number).
+- **Not verified:** real email/WhatsApp delivery (owner keys and templates); a Postgres (not PGlite) race run.
+- **Open / follow-ups:** known-gaps #75–#80; owner-todo "2026-12-22 — Phase I batch 2".
+
+## 2026-12-22 — Portal › Phase I (batch 1): PWA offline texts + install, visit planner, path sankalp in the account, Ram naam lekhan
+
+- **Type:** Feature (Medium risk tier: a new public write endpoint (Ram naam), a service worker that caches, new personal-data tables)
+- **Owner decisions (2026-12-22):** batch 1 = the "no-new-risk" set only (PWA, yatra planner, path sankalp sync, Ram naam). Events + waitlist, monthly daan + Form 10BE and the transparency dashboard are deferred. Ram naam bot guard = **our own proof-of-work** + limits (no Turnstile or other third party). Panchang **skipped** until a licensed source is named (nothing built).
+- **Problem / goal:** Plan I (P2), kit PRD YATRA-03, PATH-04 (sync), RAM-02, PWA.
+- **Threat model (abuse → defence → layer):**
+  - Bots inflating the Ram naam total → each page needs a server-signed challenge (HMAC, key derived from `AUTH_ENCRYPTION_KEY`), ≥ 16 bits of SHA-256 work, ≥ 20 s between challenge and page, ≤ 30 min old; a tag is spent once (PK, replay → refused, parallel replays: one wins); limits per masked IP 300 challenges/h, 200 pages/h, 2000/day, per devotee 120/h (prevent; tests). A too-fast page cannot be resubmitted, only restarted (browser check).
+  - Forged or backdated challenge, other key, low-bit token → timing-safe MAC check, bits 16..30 (prevent; tests).
+  - Ram naam switched off but endpoint reachable → `features.ramNaam` (official + flag + DB + valid key) gates nav, sitemap and `proxy.ts` (404); actions call `ramNaamContext()` which 404s (prevent; verify off/on).
+  - Another devotee's sankalp counted or dropped → every update/delete is `WHERE id AND devotee_id AND open` (prevent; test). Past the goal by two tabs → conditional UPDATE + DB CHECK `count <= goal` + `completed_at` consistency check (prevent; race test).
+  - Service worker caching private pages or answers to another origin → opt-in only (serves from network until `rd-offline-v1` exists), GET + same origin only, never `/(en/)?(khata|tokri|admin|api|daan|prasad|seva|live|ram-naam)`, caches only path pages, `/offline` and `/_next/static`; saving fetches with `credentials: "omit"` (prevent; verify reads sw.js, browser check lists the cache keys; real-offline check shows the basket is not served).
+  - Money action attempted offline → `/offline` offers only path texts and says no payment happens offline (prevent; verify).
+  - Invented visit facts → planner uses only `resolveDay` (closures, weekday + date rules) and the existing place list; no durations, distances or travel times (prevent; tests).
+- **What changed:**
+  - **DB:** migration `0011_phase_i.sql` (additive): `path_sankalps` (one open per devotee + path, partial unique index, checks), `ram_naam_devotees`, `ram_naam_site` (single row), `ram_naam_spent` (43-char tag PK). Applied to local PGlite only.
+  - **Services:** `server/path/sankalp.ts` (start/count/drop/list), `server/ramnaam/ramnaam.ts` (challenge, proof check, count once, totals, `purgeSpent`), both in `exportData` + `eraseAccount` and the summary PDF. Cron purge adds `ramNaamTokens` (spent tags > 1 day).
+  - **Ram naam:** `/ram-naam` + `/en/ram-naam` (static, cached site total), `components/ramnaam/lekhan.tsx` (tap or type, PoW in the browser with `crypto.subtle`, account total when sign-in is ready), link from Ram Darbar.
+  - **Path sankalp:** `/khata/path` (+ en) with `SankalpBoard` (AlertDialog to drop); path pages link `/khata/path?path=<slug>` only when `commerceReady`.
+  - **PWA:** `public/sw.js` rewritten (push kept; opt-in offline cache); `components/pwa/offline-save.tsx` (save/remove, "Add to home screen" via `beforeinstallprompt`, iPhone hint) on `/path` and each text; `/offline` page (noindex, bilingual, no deity art); manifest `id`/`scope` + 192/512 PNG icons.
+  - **Yatra planner:** `lib/yatra-plan.ts` (pure) + `components/yatra/visit-planner.tsx` at `/yatra#yojana` (date, 1/2 days, Sangam snan, closures → next open day, rule notes); home "Build your visit plan" now links there.
+  - **Legal:** Privacy 1.7 (sankalps, Ram naam totals + one-day tokens, abuse-limit keys ≤ 2 days), Cookies 1.7 (sw.js now also offline; `rd-offline-v1` Cache Storage).
+  - **Config:** `FEATURE_RAM_NAAM` in `lib/site.ts` + `.env.example`.
+- **Verified:** `npm run lint` clean; `tsc --noEmit` clean; tests 144/144 (new `tests/engagement.test.mjs` 10, site +1); build off + verify **748 passed**; build all-on (local PGlite, fake test keys) + verify with `RAMNAAM_EXPECTED=true` and every other flag **789 passed**; headless Edge at 360 px: Ram naam too-fast refusal then a paced page counted with no third-party request, typing counts, sankalp start/+1/drop via dialog, offline save (28 cache entries, none private), remove, and with the server **actually stopped** a saved text opens, an unsaved page shows `/offline`, the basket is not served; planner 2-day + snan. No new packages.
+- **Not verified:** iPhone Safari install/offline behaviour (no device); Lighthouse after the planner (gap #9 still open).
+- **Open / follow-ups:** known-gaps #68–#74; owner-todo "2026-12-22 — Phase I".
+
+## 2026-12-22 — Portal › Phase H: my khata, DPDP rights, aarti reminders, live darshan, retention, load test
+
+- **Type:** Feature (High risk tier: personal-data rights incl. erasure, a new processor class (push services), a third-party frame, cron throughput)
+- **Owner decisions (2026-12-20):** `web-push` package (4.0.0, exact pin, MPL-2.0) for push; live via YouTube from youtube-nocookie.com only after a tap, staff store an ID never a URL, needs the temple's written permission; aarti reminders by push + email only (WhatsApp stays transactional/festival); load test = our own Node script, local/staging only.
+- **Problem / goal:** Plan H1–H7, PRD ACC-10…13, NOTIFY, DARSHAN-04, DARSHAN-12, PRD §9 retention, NFR load.
+- **Threat model (abuse → defence → layer):**
+  - Another devotee's data via export/erase → no id in any URL, the session decides whose; export 10/h, erase 5/15 min per devotee (prevent; tests + verify 404 without a session).
+  - Erasure used to dodge a refund/delivery dispute, or erasing statutory rows → refused while a booking/order/checkout is open (`ErasureBlocked`); receipts, bills, payments, consent history kept as issued (prevent; test).
+  - Erased account still signed in → sessions deleted in the erase transaction and `readDevoteeSession` refuses a deleted devotee (prevent; test + browser check).
+  - SSRF through a push endpoint (the browser sends it) → allow-list of the four push services, https, no port/userinfo, ≤ 1000 chars, checked on save and again on send (prevent; test).
+  - Push/email to someone who withdrew → consent per channel read at send time, choice re-read, deleted devotee skipped, stale reminders dropped (prevent; test).
+  - Notification spam / duplicate sends → one job per devotee/date/aarti (UNIQUE dedupe key), push failures counted not retried, email idempotency key, max 5 browsers, quiet hours 21:30–06:00 except a chosen Mangala aarti (prevent; tests).
+  - Live frame pointed elsewhere by a staff account → only an 11-char video ID or a UC channel ID is stored, the URL is built in code, CSP `frame-src` = youtube-nocookie on `/live` only, iframe sandboxed, nothing loads before a tap (prevent; verify + browser check that no YouTube request precedes the tap).
+  - Reminders starving payment jobs → separate cron passes (`only`/`except` by kind; 20 others + 300 reminders per minute) (prevent; test).
+  - Notification service worker used as a cache/tracker → push-only `/sw.js`, no fetch handler, same-origin click targets only (prevent; verify).
+- **What changed:**
+  - **Schema** (`0010_phase_h.sql`, additive): `devotees.phone` nullable + `deleted_at` with CHECK `(deleted_at is null) = (phone is not null)`; `push_subscriptions` (https CHECK, unique endpoint), `reminder_prefs` (1–10 aartis), `live_settings` (single row, ID-shape CHECK). Local PGlite migrated.
+  - **H1:** `/khata` hub (overview counts, "again" links for items still offered, sign-in/out via the shared `PhoneSignIn` now also used by checkout), `KhataTabs` across every khata page (switched-off modules have no tab). "Again" only pre-fills the normal form (`?package=`, `?purpose=&amount=`, `?mode=&qty=`): price, consent and declarations are taken again.
+  - **H2:** `server/devotee/rights.ts`: `updateProfile` (audit records which fields, never values), `exportData` (JSON; PAN masked; push endpoints reduced to the service host; who-it-was-shared-with map), `renderSummaryPdf` (multi-page bilingual PDF; `paintPdf` gained pages, receipt/bill output unchanged), `eraseAccount` (one transaction, typed DELETE/हटाएँ, design-system `AlertDialog`; success redirects to `/khata?hataya=1` which confirms server-side). `/khata/data` page + `/khata/data/export?format=json|pdf`.
+  - **H3/H4:** `server/reminders/reminders.ts`: due aartis from the timings engine (closures and staff overrides respected), 15 min lead, 10-min send window, quiet hours, scheduling with dedupe, push (`lib/server/push.ts`, TTL 900, 404/410 = gone) and email (Resend) handlers, purge of failing/unused subscriptions. `/khata/yaad` (aarti choice, push on/off per browser, email toggle; each a separate optional consent `aarti_push` / `aarti_email`, off by default). `public/sw.js`. `remindersReady` gate (flag + commerce + a channel) in proxy, context and actions.
+  - **H5:** `/live` + `/en/live` (static; cached `getLiveStream()` tag `live`; `LivePlayer` facade with a reserved 16:9 box; today's status + aarti times; reminders link), `/admin/live` (+ tile, `live.manage` for temple staff), proxy 404s `/live` and `/admin/live` while `FEATURE_LIVE_DARSHAN` is off; `routes.live.ready = true`.
+  - **H6:** retention: added `purgeDoneJobs` (finished `notify.*` jobs after 30 days; money jobs kept for idempotency) and `purgeThrottle` (windows older than 2 days) to the cron; existing purges cover OTP 30 d, sessions, expired baskets 24 h, proofs 90 d, push subscriptions. `docs/runbooks/breach.md`.
+  - **H7:** `scripts/loadtest.mjs` (open-loop, p50/p95/p99, gates, refuses non-local hosts unless `LOADTEST_ALLOWED_HOSTS`), `scripts/bench-checkout.ts` (real checkout service + capacity, oversell assertion, refuses non-local DBs unless `BENCH_ALLOWED_HOSTS`), `docs/runbooks/peak-day.md`.
+  - **Legal:** Privacy 1.6 (reminder data, account name/email, push services and YouTube as recipients, "your rights in your account"), Cookies 1.6 (service worker + push subscription; YouTube after a tap), Terms 1.5 (live and reminders). Consent purposes `aarti_push`, `aarti_email` with labels on `/khata/sahmati`.
+  - **Config:** `.env.example` gains `FEATURE_AARTI_REMINDERS`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`; `next.config.ts` live CSP, private headers on `/khata`, fonts traced for the export route.
+- **Found and fixed during verification:** the export route handler returned its 404 before touching the request, so Next prerendered it as a static 404 (signed-in devotees would have got it too): `await connection()` first; build output now shows it dynamic. The erase confirmation was lost because the cookie change refreshed the page: now a server redirect to a confirming hub.
+- **Verified:** `node --test` 133/133 (11 new in `tests/khata.test.mjs`); `tsc --noEmit` clean; `npm run lint` clean; build off + `verify` 730 passed; build all-on + `verify` (COMMERCE/SEVA/DAAN/PRASAD/ADMIN/REMINDERS/LIVE_EXPECTED) 741 passed; headless Edge at 360 px `khata-flow` all passed (admin live ID incl. refusal, /live facade with no YouTube request before the tap and no box resize, hub, reminders saved and persisted, profile correction + refusal, JSON + PDF export, typed-word dialog erase, export 404 afterwards, English hub); load test 100 req/s × 20 s on one local `next start`: 2000/2000 OK, p50 12 ms, p95 690 ms, p99 1095 ms; checkout bench (in-memory PGlite) 200/min and 2000/min: p95 12 ms, 50/50 places held, no oversell; `npm audit --omit=dev` 0.
+- **Not verified:** real push delivery (needs real VAPID keys and a browser that grants permission; headless Edge can't), real email reminder, a real YouTube stream, load on staging Postgres (owner-todo).
+- **Open / follow-ups:** known-gaps #57–#67.
+
+## 2026-12-20 — Portal › Phase G: prasad shop, delivery and pickup, GST bill
+
+- **Type:** Feature (High risk tier: money, food, addresses, tax documents, staff powers)
+- **Owner decisions (2026-12-20):** staff upload a pincode list (pincode, days) and type the courier and tracking number (no courier API yet); delivery fee set by staff per address (can be 0) with an optional free-above amount, added by the server as its own line; sale document is config-driven `RAMDOOT_GST_MODE` = `bill_of_supply` | `tax_invoice` (+ `RAMDOOT_GSTIN`, `RAMDOOT_GST_STATE`; HSN and rate per product by staff). Prasad stays off until the CA picks the mode. No new packages.
+- **Problem / goal:** Plan G1–G4, PRD PRASAD-10…13, BASKET-03. Devotees order temple prasad home (pincode check, estimated days), to someone else as a gift with a message, or collect it at the counter with a QR; each paid checkout gets one prasad bill with a gap-free serial per FY.
+- **What changed:**
+  - **Schema** (`0008_prasad.sql`, `0009_prasad_guards.sql`, additive): `prasad_products` (FSSAI facts required for food, GST rate CHECK, one capacity pool each), `prasad_settings` (single row), `prasad_pincodes`, `prasad_orders` (+ events), `invoice_series`, `prasad_invoices`. Triggers: events and invoices append-only; invoice serial +1 only; order status moves only along the mode's edges; mode, product, qty, amount, devotee and checkout frozen; no deletes.
+  - **Checkout core:** `CatalogEntry` gains `extras()` (server-made lines after the client's, so the basket index mapping stays) and `checkAddress()` (own address pincode must be served). `handleGatewayEvent` gains finalisers; the prasad finaliser issues the invoice in the payment transaction, after fulfilment, and refunds the delivery fee if no delivery order was created.
+  - **Services** (`server/prasad/*`): rules (inclusive GST split, CGST/SGST vs IGST by state, fee per distinct destination, pincode CSV parser, HMAC pickup and invoice tokens), catalogue (staff CRUD, stock via `setAvailableUnits`, publish needs a live mode and, for a tax invoice, HSN + rate), orders (create per paid line, pack/dispatch/deliver/ready/collect, office cancel with full refund, CSV sales register), invoice PDF on the receipt renderer (`paintPdf` shared; receipt golden unchanged), messages (`notify.prasad`: never the address or gift message).
+  - **Pages:** `/prasad`, `/prasad/[slug]` (static shell; live stock in Suspense), `/khata/prasad` (status, tracking, pickup QR, bill), `/prasad/bill/<token>` (signed, 30 days), `/khata/prasad/bill/<id>` (owner only). Basket shows mode, gift name and fee rows; success page shows order codes and the bill number. Footer links the Shipping Policy only while prasad is on.
+  - **Admin:** `/admin/prasad` (products, settings, pincode CSV upload, today's queue, sales-register CSV), `/admin/prasad/[id]` (edit, stock, publish, archive), `/admin/prasad/orders` (packing list with ship-to and gift message, dispatch with courier + tracking, delivered, ready, cancel with reason), `/admin/prasad/pickup` (QR or code), `/admin/prasad/invoices` (CSV); dashboard tiles. Roles: prasad_manager all; temple_staff counter; accounts cancel.
+  - **Gate:** `brand.features.prasadShop` = `FEATURE_PRASAD_SHOP` + official mode + trust name + `RAMDOOT_FSSAI_NO` + a valid GST mode (tax_invoice also needs GSTIN + state). `proxy.ts`, `prasadContext()`, `liveCatalog`, routes and the job handler refuse when off.
+  - **Legal:** Privacy 1.5 (prasad order and gift-recipient data, courier, bill retention), Terms 1.4 (online prasad), Refund 1.4 (PRASAD-13: food not returnable; damaged or wrong item replaced or refunded with a photo within 48 h; cancel before dispatch), Cookies 1.5 (rd-basket holds the gift address), new **Shipping Policy 1.0** (`/legal/shipping`). FSSAI number via a `{fssai}` token (placeholder until set).
+  - **Also:** `.env.example` names the GST vars and six `AISENSY_CAMPAIGN_PRASAD_*` templates; verify.mjs has a "Prasad (fail closed)" section (`PRASAD_EXPECTED`) and the new admin paths.
+- **Threat model:**
+  - Assets: payments and refunds, stock, devotee and gift-recipient addresses and phones, GST documents and their numbering, staff powers, the counter hand-over.
+  - **Price/fee tampering:** basket holds choices only; the server prices products and makes the fee line itself; a client line with the fee ref is refused (tests).
+  - **Oversell:** stock is a capacity pool (conditional UPDATEs + DB CHECK); a sold-out line is refunded, the fee too if nothing is left to deliver (test).
+  - **Unserved address:** gift pincode checked in `price()`, own pincode in `checkAddress()` (tests).
+  - **Gaps or duplicate bill numbers:** serial from a locked row in the payment transaction, trigger +1 only; 200 consecutive invoices, rollback leaves no hole (tests).
+  - **Rewriting history:** invoices and order events append-only; order fields frozen; illegal status edges refused by trigger (tests).
+  - **Pickup fraud:** QR is an HMAC over order id + code (timing-safe); forged QR shows "invalid" and no hand-over button; the service re-checks; a second scan is idempotent (tests; forged QR also checked in the browser).
+  - **IDOR on bills:** signed expiring link or session owner; the same 404 for unknown and foreign; throttled (tests, verify).
+  - **PII in messages/logs:** messages never carry the address or gift message; the gift message is erased on delivery/cancel; errors never echo DB text.
+  - **Fake tax claims:** no 80G or donation text on any prasad surface (tests); a bill of supply has tax = 0 by DB CHECK.
+  - **Switched-off module:** 404 on every page, route, action and job (verify off/on).
+  - **CSV injection:** sales-register cells neutralised like the donation exports.
+- **Verified:** `npm run lint` clean; `tsc --noEmit` clean; tests **121/121** (16 new prasad tests incl. invoice golden); build off → verify **715 passed**; build with all modules on → verify **717 passed**; browser flow at 360 px (headless Edge, reduced motion) **31/31**: admin settings, pincode CSV, product, stock, publish, forged QR; `/prasad`, product page, unserved/served pincode, gift form, basket with the ₹50 fee row, English page, Shipping Policy, 0 third-party requests. Invoice PDFs (tax invoice and bill of supply) checked by eye. `npm audit --omit=dev`: 0. Local PGlite `.data/verify` migrated with 0008–0009.
+- **Not verified:** a real Razorpay payment; real AiSensy/Resend sends; Lighthouse for the new pages (static shell like /seva; not measured).
+- **Open / follow-ups:** known-gaps #48–#56; owner-todo Phase G.
+
+## 2026-12-20 — Portal › Phase F: donations, gap-free receipts, receipt PDF, accounts
+
+- **Type:** Feature (High risk tier: money, tax receipts, PAN, staff powers)
+- **Owner decisions (2026-12-20):** receipt PDF with **harfbuzzjs 1.6.4 + pdf-lib 1.17.1** (HarfBuzz shapes Devanagari; glyphs drawn as outlines), Mukta TTFs (OFL) committed in `assets/fonts/mukta/`; reconciliation through the **Razorpay Settlements API** from a scheduled job; donation purposes are **created by staff**, none seeded. `npm audit --omit=dev` = 0.
+- **Problem / goal:** Plan F1–F5. A devotee gives to a purpose on one screen; the paid webhook issues a receipt with a gap-free serial per financial year; the receipt PDF is sent by email/WhatsApp and kept in khata; accounts staff see the ledger, fund totals, reconciliation, CSV and Form 10BD data, and can cancel a receipt with a reason.
+- **What changed:**
+  - **Schema** (`0006_daan.sql`, `0007_daan_guards.sql`, additive): `daan_purposes`, `receipt_series` (one row per FY), `donations` (snapshot of purpose, trust and 80G facts; PAN sealed with AES-GCM + last 4), `receipt_cancellations`, `settlement_items`. Triggers: donations and cancellations append-only; `receipt_series.last` may only go up by exactly 1, never be deleted or truncated. CHECKs: amount > 0, declaration true, 80G needs PAN + address + not anonymous, anonymous ⇔ no name.
+  - **Serials (F2):** `nextSerial()` = `INSERT … ON CONFLICT DO UPDATE SET last = last + 1 RETURNING` inside the payment-confirmation transaction: the row lock serialises donors, a rollback gives the number back. Format `DN/2026-27/000123` (FY by IST date).
+  - **Services** (`server/daan/*`): rules (limits ₹1–₹5,00,000, PAN regex, amount in Indian words), purposes (staff CRUD + audit), `daanCatalogEntry` (server price, qty 1, active purpose only), donations (create from the paid line, refund reversal, staff cancel with a 5–200 char reason, ledger, totals, CSV), receipt PDF layout + renderer, settlement fetch + reconciliation.
+  - **Foreign-source guard (F4):** a declaration checkbox (server-validated `literal(true)`) **and** the webhook refunds any donation whose payment Razorpay marks `international` (or doesn't say): refund reason `foreign_source_no_fcra`. International cards must also be off in the Razorpay dashboard (owner-todo).
+  - **Receipt (F3):** deterministic A4 PDF (fixed metadata; golden layout test). Sent through the outbox job `notify.receipt`: email (Resend, idempotency key) and WhatsApp template `AISENSY_CAMPAIGN_RECEIPT` with a signed 30-day link `/daan/rasid/<token>`. Messages never carry PAN, address or dedication. Kept in `/khata/daan` (download checks the session owner).
+  - **Accounts (F5):** `/admin/hisaab`: FY + purpose filters, fund totals, ledger with masked PAN, CSV (ledger) and Form 10BD data CSV (full PAN, audited, 20/h), reconciliation (paid but not settled after 4 days, settled but unknown, amount differs), receipt cancellation as a reversing row. `/admin/daan`: purposes (start switched off). New permissions `daan.manage`, `ledger.view`, `ledger.export`, `receipt.cancel` (accounts role + admin).
+  - **Pages:** `/daan` + `/en/daan` (static shell; purposes from `getPublicPurposes()`), `/khata/daan`, success page shows receipt numbers. 80G fields only when `RAMDOOT_TRUST_HAS_80G=true` + PAN + URN.
+  - **Gates:** `brand.features.donations` = `FEATURE_DONATIONS` + official mode + trust name + **reg no + PAN**; `proxy.ts`, `daanContext()`, actions, receipt routes and job handlers all refuse when off.
+  - **Legal:** Privacy 1.4 (donation data, PAN encrypted, Income Tax Department for Form 10BD, receipts via Resend/AiSensy, retention "as the Income-tax law requires"), Terms 1.3 (online donations; the portal accepts no foreign contributions), Refund 1.3 (donations section), Cookies 1.4 (`rd-basket` may hold donation details incl. PAN until checkout).
+  - **Also:** `addToBasket` no longer turns a repeated seva/daan line into qty 2 (which the server refused); `.env.example` names `RAMDOOT_TRUST_PAN`, `RAMDOOT_TRUST_80G_URN`, `RAMDOOT_TRUST_80G_URN_DATE`, `AISENSY_CAMPAIGN_RECEIPT`; verify.mjs has a "Donations and receipts (fail closed)" section (`DAAN_EXPECTED`).
+- **Threat model:**
+  - Assets: donations and refunds, tax receipts (a fake 80G receipt is a tax offence), PANs and addresses, receipt numbering, staff powers.
+  - **Amount/purpose tampering:** basket holds choices; the server re-validates (zod strict), prices and rejects qty ≠ 1 or an inactive purpose (tests).
+  - **Duplicate or missing receipt numbers:** serial from a locked row in the same transaction; DB trigger allows only +1; 1,000 simulated donations → 1,000 consecutive serials, no gaps/dupes; rollback returns the number (tests).
+  - **Rewriting history:** donations and cancellations append-only by trigger; a cancellation is a new row with a reason and actor, audited (tests).
+  - **Fake 80G:** 80G text only when the trust's 80G facts are set; DB CHECK needs PAN + address; puja and prasad lines never get 80G (test).
+  - **Foreign contribution without FCRA:** declaration + gateway `international` flag → automatic refund (tests for true/null/missing).
+  - **PAN leak:** sealed in DB, masked on screen, ledger CSV and messages; full PAN only in the audited 10BD export.
+  - **IDOR on receipts:** signed HMAC links with expiry (timing-safe compare); khata download by session owner; same 404 for unknown and foreign (tests). Throttled 60/15 min per IP and 60/h per devotee.
+  - **CSV/formula injection:** every cell neutralised (`'` prefix for `= + - @ \t \r`, test).
+  - **Switch left on in UI only:** proxy + context + actions + routes + job handlers re-check (verify, both modes).
+- **Files:** `server/daan/*`, `server/notify/receipt.ts`, `server/commerce/payments.ts`, `server/db/schema.ts` + migrations 0006/0007, `lib/server/{commerce,receipt,razorpay,notify}.ts`, `lib/site.ts`, `proxy.ts`, `next.config.ts`, `app/daan/*`, `app/khata/daan/*`, `app/admin/{daan,hisaab}/*`, `components/daan/donation-flow.tsx`, `components/pages/daan.tsx`, `content/commerce/daan-text.ts`, `content/legal/index.ts`, `tests/daan.test.mjs`, `tests/golden/receipt-layout.json`.
+- **Verified:** `npm run -s lint` clean; `tsc --noEmit` clean; tests **104/104** (17 new in `tests/daan.test.mjs`); production build off and on; `verify.mjs` off **677 passed**, on (commerce + seva + daan + admin) **678 passed**; local PGlite (`./.data/verify`) migrated with 0006/0007; headless Edge at 360 px: staff create + switch on a purpose, `/daan` lists it, nothing pre-selected, empty form errors, 80G + PAN into the basket (PAN never printed), basket shows ₹501, English page, `/khata/daan` asks for sign-in, `/admin/hisaab` renders, 0 third-party requests, no overflow (22 checks).
+- **Not verified:** a real payment → receipt → email/WhatsApp (no test-mode keys; covered by PGlite tests with fakes), the Settlements API response format, Lighthouse on `/daan`.
+- **Open / follow-ups:** known-gaps #40–#47; owner-todo Phase F.
+
+## 2026-12-20 — Portal › Phase E: online puja booking (sevas, bookings, worksheet, proof, notifications)
+
+- **Type:** Feature (High risk tier: payments, refunds, uploads, personal data, staff powers)
+- **Owner decisions (2026-12-20):** Resend (email) and AiSensy (WhatsApp) over plain HTTPS, no SDK, through one outbox; nothing sends until keys are set. `qrcode` 1.5.4 approved (server-side SVG) for the counter entry QR and the staff 2FA QR. `npm audit --omit=dev`: 0.
+- **Problem / goal:** Plan E1–E6. A devotee books a puja (package → date → sankalp → summary with the rule) into the shared basket; the webhook-confirmed payment creates the booking; staff run a worksheet, mark it done and upload proof; the devotee gets a signed proof link by WhatsApp and email.
+- **No invented facts:** the catalogue starts empty. Staff create every seva, package, price, day, capacity, cut-off, proof type and cancellation rule in `/admin/seva`; there are no defaults. The pages never promise a result.
+- **What changed:**
+  - **Schema** (`0004_seva.sql`, `0005_seva_guards.sql`): `sevas`, `seva_packages`, `bookings`, `booking_events` (append-only by trigger), `proofs`. A DB trigger allows only the legal status moves (confirmed → scheduled → performed → proof_sent → closed; confirmed/scheduled → cancelled → refunded). Bookings snapshot start time, cut-off and refund % at payment, so a later rule change never alters a paid booking.
+  - **Services** (`server/seva/*`, framework-free): rules (IST days, 14-day window, 90 days for festival sevas, cut-offs), catalogue + `sevaCatalogEntry` (server price, re-checks day and cut-off), bookings (create from the paid line, cancel/reschedule by the devotee before the cut-off, office cancel with a %, worksheet, mark done, check-in, SLA breaches), proofs (presigned R2 PUT, HEAD + magic-byte check, batch or per-booking proof), signed proof links (7 days, re-issuable until day 90) and entry tokens, the 90-day purge of proofs, sankalp and WhatsApp numbers.
+  - **Notifications** (`server/notify/*`): one `notify.booking` job kind; email first with an idempotency key, then WhatsApp template. Messages carry name, seva, date, code and link only; gotra, wish and family names never leave the DB.
+  - **Pages:** catalogue on `/seva` (page stays static), `/seva/[slug]` booking flow, `/khata/seva` (my bookings: proof, entry QR, change date, cancel with an inline confirm), `/seva/praman/[token]` proof stream (nosniff, sandbox CSP, no-store, throttled). Admin: `/admin/seva` (create, packages, publish), `/admin/bookings` (filters, SLA breaches in red, stuck jobs, office cancel), the printable worksheet with proof upload, `/admin/seva/pravesh` counter check-in. Dashboard tiles show red when proofs are overdue.
+  - **Gates:** `FEATURE_SEVA_BOOKING` + `commerceReady`; `proxy.ts`, `sevaContext()` and every action refuse when off. Five new staff permissions (`seva.manage`, `booking.view|perform|checkin|cancel`).
+  - **Legal:** Privacy 1.3 (booking + proof data, Resend and AiSensy/Meta as processors, children's names only from a guardian), Terms 1.2 (online puja section), Refund 1.2 (cancel/reschedule rules), Cookies 1.3 (`rd-basket` may hold the sankalp on the device).
+  - **Also:** 2FA set-up now shows a QR code (gap #18, part); the bookings page lists stuck jobs (gap #28, part).
+- **Threat model:**
+  - Assets: devotee money and refunds, sankalp (names, gotra, wish), WhatsApp numbers, proof videos/photos, staff powers, messaging credit.
+  - **Price or package tampering:** the basket holds a package id only; the server prices it and rejects qty ≠ 1, an unpublished seva, a wrong day or a day past the cut-off (tests).
+  - **Overbooking:** capacity through the Phase D pools (conditional UPDATE + CHECK); reschedule books the new day before releasing the old (test).
+  - **Forged "booked" or "done":** bookings exist only from a webhook-confirmed line; status moves are re-checked by a DB trigger, so a code bug can't skip states (trigger test).
+  - **IDOR:** devotee actions load the booking by id **and** devotee id; proof links are HMAC-signed per booking + proof + expiry; the entry QR is signed and only works with a staff session (tests).
+  - **Late cancel to dodge the rule:** cut-off checked on the server against the snapshot (test); later the office decides (audited, reason required).
+  - **Upload abuse:** allow-listed types and sizes, server-chosen keys, HEAD size check, magic bytes, bad files deleted; 20 uploads/staff/hour; R2 origin in the CSP only on the worksheet.
+  - **Proof leak:** private bucket, signed short link, no-store, noindex, sandbox CSP; purged after 90 days.
+  - **Spam / SMS-style pumping:** day lookups 120/15 min per IP; devotee actions 10/h; proof links 30/h; proof stream 600/15 min per IP.
+  - **Data in messages:** no gotra, wish or family names in email/WhatsApp; provider errors never echo response bodies.
+  - **Switch left on in UI only:** proxy + context + actions + job handlers all re-check (verify, both modes).
+- **Files:** `server/seva/*`, `server/notify/*`, `server/db/schema.ts`, `server/db/migrations/0004_seva.sql`, `0005_seva_guards.sql`, `server/authz.ts`, `server/commerce/{payments,capacity,jobs}.ts`, `lib/server/{commerce,storage,notify}.ts`, `lib/data/public.ts`, `app/seva/**`, `app/en/seva/[slug]`, `app/khata/seva`, `app/en/khata/seva`, `app/admin/{seva,bookings}/**`, `components/seva/*`, `components/pages/seva-online.tsx`, `components/admin/{seva-form,proof-upload}.tsx`, `content/commerce/seva-text.ts`, `content/legal/index.ts`, `proxy.ts`, `next.config.ts`, `scripts/verify.mjs`, `tests/seva.test.mjs`.
+- **Verified (local, PGlite, fake keys):**
+  - `npm run -s lint`: clean. `npx tsc --noEmit -p .`: clean. Tests: **86/86** (16 new in `tests/seva.test.mjs`).
+  - Build with every module off + `node scripts/verify.mjs`: **668 ✓**, all passed (`/seva` stays static, seva sub-paths 404).
+  - Build with seva + commerce + admin on + verify (`COMMERCE_EXPECTED SEVA_EXPECTED ADMIN_EXPECTED`): **669 ✓**, all passed.
+  - Browser (headless Edge, 360 px, reduced motion): staff TOTP sign-in → create seva → publish refused without a package → add package → publish → `/seva` lists it at once → booking page with nothing pre-selected, 13 bookable days → empty form shows errors → package, day, name, WhatsApp, family name → added to basket (choices only, no amounts) → basket shows the server price → English page → `/khata/seva` asks for sign-in. 27 checks, no horizontal overflow, **0 third-party requests**.
+  - `npm audit --omit=dev`: 0. Secret scan of the diff: nothing.
+- **Not verified:** a real payment (no `rzp_test_` keys; the payment → booking path is covered by tests), real Resend/AiSensy/R2 calls, the worksheet "done" and proof upload in a browser (needs a booking day that has arrived and a real bucket), Lighthouse (gap #9).
+- **Open / follow-ups:** known-gaps #31–#39; owner-todo "Phase E".
+
+## 2026-12-20 — Portal › Phase D: devotee phone sign-in, consent ledger, Seva basket, Razorpay core
+
+- **Type:** Feature (High risk tier: auth, payments, personal data)
+- **Owner decisions (2026-12-20):** MSG91 for the OTP SMS; the official `razorpay` SDK; a DB outbox plus cron route for jobs; zod for validation. New packages: `razorpay` 2.9.8, `zod` 4.6.7. `npm audit --omit=dev`: 0.
+- **Problem / goal:** Plan D. One basket and one payment for puja, prasad and donations (PRD BASKET-01…05). Phone OTP sign-in with no passwords (ACC-10). DPDP consent captured with proof.
+- **Threat model:**
+  - Assets: money (the trust's and devotees'), devotee phone, email and address, consent proof, SMS credit.
+  - Actors and what stops them:
+    - **Price tampering:** the client never sends an amount. zod drops unknown fields, and every line is re-priced from the catalogue (test).
+    - **Paying a switched-off module:** only switched-on modules' catalogue entries exist. `commerceReady` gates proxy, pages, actions and the webhook (tests + verify).
+    - **Forged "paid":** only the signed webhook marks a checkout paid. The HMAC is compared in constant time (the SDK's helper uses `===`, so it isn't used). Bad signatures are throttled.
+    - **Replay or double delivery:** a unique event id, plus a unique gateway payment id (tests).
+    - **Double click or retry:** an idempotency key per checkout attempt; the same key returns the same checkout and gateway order (test).
+    - **Overselling:**
+      - Conditional UPDATEs plus a CHECK constraint; holds last 15 min.
+      - 100 parallel checkouts for 10 places → 10 (test; PGlite, gap #24).
+      - Paid after the hold expired and sold out → that line alone is refunded automatically (test, D6).
+    - **Wrong amount, second payment or unmatched order:** refunded in full (test).
+    - **Double refund after a lost reply:** the refund job looks the refund up by our id before asking again (test).
+    - **OTP brute force or SMS pumping:**
+      - Codes are 6 digits, stored as an HMAC, single use, valid 5 min, 5 tries.
+      - Throttles per phone (3/15 min, 10/day) and per IP (10/15 min, 60/day); a 30 s resend gap (tests).
+    - **Account takeover by session theft:** the `__Host-` cookie is HttpOnly, Secure and SameSite=Lax, and only its sha256 is stored. Sessions end after 7 days idle or 30 days total.
+    - **IDOR on the status page:** checkouts are read only for their own devotee; others see the same not-found page (test + verify).
+    - **Third-party script:** the Razorpay script is in the CSP only on `/tokri/checkout`, loads only on Pay, and no third-party request happens before that (browser check).
+    - **Consent tampering:** the ledger is append-only (trigger test).
+  - Detect: the webhook events table, `refunds.status`, `jobs.last_error`.
+  - Recover: automatic refunds, PITR.
+- **What changed:**
+  - **Data (migrations `0002_commerce`, `0003_money_append_only`):**
+    - Tables: devotees, devotee_sessions, otp_challenges, consent_records, addresses, saved_names, capacity_pools, checkouts, checkout_lines, payments, refunds, webhook_events, jobs.
+    - CHECK and UNIQUE constraints; consent_records and payments are append-only.
+  - **Server core:**
+    - `server/devotee/*`: phone, OTP, sessions, consent.
+    - `server/commerce/*`: the catalogue contract, capacity, checkout, gateway port, payments (webhook handling, refunds, expiry, retention), outbox jobs.
+    - `lib/money.ts`: integer paise.
+  - **Next layer:**
+    - `lib/server/commerce.ts`: gate, cookie, empty `liveCatalog()` until E/F/G.
+    - `lib/server/razorpay.ts`: SDK, 15 s timeouts, constant-time signature check, zod event parsing.
+    - `lib/server/sms.ts`: MSG91; a dev-only console sender.
+    - Routes: `app/api/webhooks/razorpay`, `app/api/jobs/run`.
+    - `app/tokri/actions.ts`.
+    - Pages: `/tokri`, `/tokri/checkout`, `/tokri/safal/[id]`, `/khata/sahmati` (hi + en, noindex + no-store).
+    - Client: `lib/basket.ts` (`rd-basket`, 24 h).
+    - Components: BasketChip in the header (only while checkout is on), BasketView, CheckoutFlow (OTP with WebOTP, optional email, address only when needed, the processing notice, an unticked WhatsApp box, UPI first), PaymentStatus, WhatsappConsentToggle.
+  - **Config:** `features.checkout` and `commerceReady` in `lib/site.ts`; `proxy.ts` matcher; checkout-only CSP, COOP and Permissions-Policy in `next.config.ts`; `.env.example` gets every Plan D variable.
+  - **Legal:** Privacy 1.2 (devotee data, Razorpay, MSG91, the "Your consents" page), Cookies 1.2 (devotee cookie, `rd-basket`, gateway cookies), Refund 1.1 (automatic refunds), Terms 1.1 (how payments work). All still say that no payment is taken until the trust opens them.
+- **Verified:**
+  - `npm run lint`: 0 problems. `npm run typecheck`: passes.
+  - Tests 70/70: 14 new commerce tests on PGlite, plus checkout/commerceReady switch tests.
+  - Build with checkout **off:** `verify.mjs` 657/657. Every Plan D page, the webhook and the jobs route return 404, and no page's CSP names the gateway.
+  - Build with checkout **on** (local PGlite, fake `rzp_test_` keys): `verify.mjs` 658/658, admin on too.
+  - Signed webhooks against the live build:
+    - unknown order → full refund queued;
+    - replay → duplicate;
+    - same payment under a new event id → already recorded;
+    - tampered body → 401.
+  - Jobs route: wrong secret → 404; right secret → ran (the refund retries; fake keys).
+  - Edge at 360 px:
+    - empty basket;
+    - a line no catalogue prices → "no longer available";
+    - the basket chip appears;
+    - the checkout phone step;
+    - 0 third-party requests before Pay;
+    - no horizontal overflow.
+  - **Found:** MSG91 answers "success" even for a fake key (gap #23).
+  - **Not verified:** a real SMS, a real Razorpay test payment and popup (no keys, gap #30), the race test on real Postgres (gap #24), Lighthouse.
+- **Open / follow-ups:**
+  - known-gaps #23–#30.
+  - owner-todo "2026-12-20 — Phase D".
+  - Phase E adds the first catalogue entry and fulfilment job.
+
 ## 2026-12-20 — Portal › Text size: boot script moved to the root layout (React "script tag" warning)
 
 - **Type:** Fix

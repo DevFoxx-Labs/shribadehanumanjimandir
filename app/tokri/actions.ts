@@ -17,15 +17,17 @@ import { MoneyError } from "@/lib/money";
  * the server and is rate-limited. Next.js rejects cross-origin action calls (Origin check).
  * Errors come back as codes the client maps to bilingual text; no internal detail leaks.
  */
-export type ErrorCode = "invalid_phone" | "throttled" | "send_failed" | "invalid" | "sold_out" | "unavailable" | "address" | "email" | "expired" | "signin" | "generic";
+export type ErrorCode = "invalid_phone" | "throttled" | "send_failed" | "invalid" | "sold_out" | "unavailable" | "address" | "pincode" | "email" | "expired" | "signin" | "generic";
 export type Fail = { ok: false; error: ErrorCode; retryAfter?: number; position?: number };
 
 export type QuoteLine = { titleHi: string; titleEn: string; unitPaise: number; qty: number; amountPaise: number; kind: "seva" | "prasad" | "daan" };
-export type QuoteResult = { ok: true; lines: QuoteLine[]; totalPaise: number; needsAddress: boolean } | (Fail & { position?: number });
+/** `lines` match the basket one to one; `fees` are lines the server adds (the prasad delivery charge). */
+export type QuoteResult = { ok: true; lines: QuoteLine[]; fees: QuoteLine[]; totalPaise: number; needsAddress: boolean } | (Fail & { position?: number });
 
 function mapError(e: unknown): Fail {
   if (e instanceof SoldOutError) return { ok: false, error: "sold_out", position: e.position };
   if (e instanceof InputError) {
+    if (e.field === "address.pincode" && e.message === "not served") return { ok: false, error: "pincode" };
     if (e.field === "address" || e.field.startsWith("address.")) return { ok: false, error: "address" };
     if (e.field === "email") return { ok: false, error: "email" };
     if (e.field === "checkout" && e.message === "expired") return { ok: false, error: "expired" };
@@ -51,7 +53,8 @@ export async function quoteAction(lines: unknown): Promise<QuoteResult> {
   if (limited) return limited;
   try {
     const q = await quoteBasket(ctx.db, ctx.catalog, { lines }, meta.now);
-    return { ok: true, totalPaise: q.totalPaise, needsAddress: q.needsAddress, lines: q.lines.map((l) => ({ titleHi: l.titleHi, titleEn: l.titleEn, unitPaise: l.unitPaise, qty: l.qty, amountPaise: l.unitPaise * l.qty, kind: l.kind })) };
+    const view = (l: (typeof q.lines)[number]): QuoteLine => ({ titleHi: l.titleHi, titleEn: l.titleEn, unitPaise: l.unitPaise, qty: l.qty, amountPaise: l.unitPaise * l.qty, kind: l.kind });
+    return { ok: true, totalPaise: q.totalPaise, needsAddress: q.needsAddress, lines: q.lines.slice(0, q.clientCount).map(view), fees: q.lines.slice(q.clientCount).map(view) };
   } catch (e) {
     return mapError(e);
   }

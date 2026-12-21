@@ -53,3 +53,31 @@ export async function ensurePool(q: Q, key: string, capacity: number): Promise<s
   const [row] = await q.select({ id: capacityPools.id }).from(capacityPools).where(eq(capacityPools.key, key)).limit(1);
   return row.id;
 }
+
+/** A paid booking given back (cancelled or moved to another day): its place is free again. */
+export async function releaseBookedUnits(q: Q, poolId: string, n: number): Promise<boolean> {
+  const r = await q
+    .update(capacityPools)
+    .set({ booked: sql`${capacityPools.booked} - ${n}` })
+    .where(and(eq(capacityPools.id, poolId), sql`${capacityPools.booked} >= ${n}`))
+    .returning({ id: capacityPools.id });
+  return r.length === 1;
+}
+
+/**
+ * Stock (Phase G): staff say how many are on the shelf now. Capacity becomes held + booked + n in
+ * one UPDATE, so units already held by open checkouts or sold stay counted.
+ */
+export async function setAvailableUnits(q: Q, poolId: string, n: number): Promise<void> {
+  if (!Number.isSafeInteger(n) || n < 0 || n > 100000) throw new Error("bad stock");
+  await q
+    .update(capacityPools)
+    .set({ capacity: sql`${capacityPools.held} + ${capacityPools.booked} + ${n}` })
+    .where(eq(capacityPools.id, poolId));
+}
+
+/** Units still free in a pool (capacity − held − booked). */
+export async function availableUnits(q: Q, poolId: string): Promise<number> {
+  const [row] = await q.select({ left: sql<number>`${capacityPools.capacity} - ${capacityPools.held} - ${capacityPools.booked}` }).from(capacityPools).where(eq(capacityPools.id, poolId)).limit(1);
+  return row ? Number(row.left) : 0;
+}

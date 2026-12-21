@@ -100,7 +100,7 @@ export function LegalPage({ locale, doc: d }: { locale: Locale; doc: LegalDoc })
         </p>
         <p className="mt-3 text-[17px] leading-[1.65] text-rd-ink">{d.summary[locale]}</p>
         <DraftNote locale={locale} />
-        {d.sections.map((s, i) => (
+        {d.sections.filter((s) => !(s.untilPayments && brand.features.checkout)).map((s, i) => (
           <section key={s.heading.en} className="mt-8">
             <h2 className="font-head text-[22px] font-bold text-maroon">
               {i + 1}. {s.heading[locale]}

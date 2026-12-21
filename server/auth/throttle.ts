@@ -23,3 +23,10 @@ export async function hit(db: Db, key: string, limit: number, windowSec: number,
   const retryAfter = allowed ? 0 : Math.max(1, Math.ceil((row.windowStart.getTime() + windowSec * 1000 - now.getTime()) / 1000));
   return { allowed, retryAfter };
 }
+
+/** Retention (Plan H6): a window older than 2 days can no longer limit anything; its key (which may name a devotee or a masked IP) goes. */
+export async function purgeThrottle(db: Db, now: Date): Promise<number> {
+  const cutoff = new Date(now.getTime() - 2 * 86_400_000).toISOString();
+  const rows = await db.delete(authThrottle).where(sql`${authThrottle.windowStart} < ${cutoff}::timestamptz`).returning({ key: authThrottle.key });
+  return rows.length;
+}

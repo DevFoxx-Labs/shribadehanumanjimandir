@@ -4,6 +4,7 @@ import Razorpay from "razorpay";
 import { z } from "zod";
 import type { GatewayEvent } from "@/server/commerce/payments";
 import type { PaymentGateway } from "@/server/commerce/gateway";
+import type { SettlementLine, SettlementSource } from "@/server/daan/recon";
 import { RAZORPAY_KEY_ID_RE } from "@/lib/site";
 
 /**
@@ -58,7 +59,7 @@ export function validSignature(rawBody: string, signature: string | null, secret
 }
 
 const entity = <T extends z.ZodType>(schema: T) => z.object({ entity: schema });
-const paymentEntity = z.object({ id: z.string().regex(/^pay_[A-Za-z0-9]{6,40}$/), order_id: z.string().regex(/^order_[A-Za-z0-9]{6,40}$/), amount: z.number().int().positive(), currency: z.string().length(3), method: z.string().max(30).nullable().optional() });
+const paymentEntity = z.object({ id: z.string().regex(/^pay_[A-Za-z0-9]{6,40}$/), order_id: z.string().regex(/^order_[A-Za-z0-9]{6,40}$/), amount: z.number().int().positive(), currency: z.string().length(3), method: z.string().max(30).nullable().optional(), international: z.boolean().optional() });
 const refundEntity = z.object({ id: z.string().regex(/^rfnd_[A-Za-z0-9]{6,40}$/), payment_id: z.string(), notes: z.union([z.record(z.string(), z.unknown()), z.array(z.unknown())]).optional() });
 const envelope = z.object({ event: z.string().max(60), payload: z.record(z.string(), z.unknown()) });
 
@@ -71,7 +72,7 @@ export function parseRazorpayEvent(eventId: string, body: unknown): GatewayEvent
     const p = entity(paymentEntity).safeParse(payload.payment);
     if (p.success) {
       const e = p.data.entity;
-      return { eventId, type: "payment.captured", payment: { id: e.id, orderId: e.order_id, amountPaise: e.amount, currency: e.currency, method: e.method ?? null } };
+      return { eventId, type: "payment.captured", payment: { id: e.id, orderId: e.order_id, amountPaise: e.amount, currency: e.currency, method: e.method ?? null, international: e.international ?? null } };
     }
   }
   if (event === "refund.processed" || event === "refund.failed") {
@@ -83,4 +84,58 @@ export function parseRazorpayEvent(eventId: string, body: unknown): GatewayEvent
     }
   }
   return { eventId, type: "other", name: event };
+}
+
+const reconItem = z.object({
+  entity_id: z.string().min(3).max(60),
+  type: z.string().min(1).max(30),
+  amount: z.union([z.number(), z.string()]),
+  fee: z.union([z.number(), z.string()]).nullable().optional(),
+  tax: z.union([z.number(), z.string()]).nullable().optional(),
+  credit: z.union([z.number(), z.string()]).nullable().optional(),
+  debit: z.union([z.number(), z.string()]).nullable().optional(),
+  settlement_id: z.string().min(3).max(60),
+  settlement_utr: z.string().max(60).nullable().optional(),
+  settled_at: z.number().nullable().optional(),
+  order_id: z.string().max(60).nullable().optional(),
+  payment_id: z.string().max(60).nullable().optional(),
+});
+
+const paise = (v: unknown) => {
+  const n = typeof v === "number" ? v : typeof v === "string" && /^-?\d+$/.test(v) ? Number(v) : 0;
+  return Number.isSafeInteger(n) ? n : 0;
+};
+
+/**
+ * Settlement recon report (owner decision 2026-12-20: Settlements API). Read-only. Lines that
+ * don't parse are skipped, never guessed. A debit (refund, adjustment) is stored negative.
+ */
+export function razorpaySettlements(keys: Keys): SettlementSource {
+  const client = new Razorpay({ key_id: keys.keyId, key_secret: keys.keySecret });
+  return {
+    async report(day, page) {
+      const res = (await withTimeout(client.settlements.reports({ year: day.year, month: day.month, day: day.day, count: page.count, skip: page.skip } as never))) as unknown as { items?: unknown[] };
+      const out: SettlementLine[] = [];
+      for (const raw of res.items ?? []) {
+        const r = reconItem.safeParse(raw);
+        if (!r.success) continue;
+        const i = r.data;
+        const debit = paise(i.debit) > 0;
+        const gross = Math.abs(paise(i.amount));
+        out.push({
+          type: i.type,
+          entityId: i.entity_id,
+          paymentId: i.type === "payment" ? i.entity_id : (i.payment_id ?? null),
+          orderId: i.order_id ?? null,
+          settlementId: i.settlement_id,
+          utr: i.settlement_utr ?? null,
+          amountPaise: debit ? -gross : gross,
+          feePaise: paise(i.fee),
+          taxPaise: paise(i.tax),
+          settledAt: i.settled_at ? new Date(i.settled_at * 1000) : null,
+        });
+      }
+      return out;
+    },
+  };
 }

@@ -30,6 +30,7 @@ export function Footer({ locale, m, columns }: { locale: Locale; m: Messages; co
     { label: m.footer.privacy, slug: "privacy" },
     { label: m.footer.terms, slug: "terms" },
     { label: m.footer.refund, slug: "refund" },
+    ...(brand.features.prasadShop ? [{ label: m.footer.shipping, slug: "shipping" }] : []),
     { label: m.footer.cookies, slug: "cookies" },
     { label: m.footer.grievance, slug: "grievance" },
   ];

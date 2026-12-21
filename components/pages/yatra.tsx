@@ -12,6 +12,7 @@ import {
   Fire03Icon,
   Location01Icon,
   MapsLocation01Icon,
+  Route01Icon,
   Train01Icon,
   WheelchairIcon,
   Car03Icon,
@@ -28,10 +29,12 @@ import { PageHero } from "@/components/ramdoot/page-hero";
 import { SitePage } from "@/components/ramdoot/site-page";
 import { buttonVariants } from "@/components/ui/button";
 import { JsonLd, pageGraph } from "@/components/seo/json-ld";
+import { VisitPlanner } from "@/components/yatra/visit-planner";
 import { distanceText, facts, unconfirmedTag, type Distance, type Facility } from "@/content/facts";
 import { pictures } from "@/content/temple/images";
 import { aartiLabels, templeTimings } from "@/content/temple/timings";
 import { yatra as y } from "@/content/temple/yatra";
+import { getTimingConfig } from "@/lib/data/public";
 import { formatClock, formatRange } from "@/lib/format";
 import { getMessages, type Locale } from "@/lib/i18n";
 import { pageMeta } from "@/lib/seo";
@@ -54,11 +57,13 @@ function DistanceLine({ d, locale }: { d: Distance; locale: Locale }) {
 
 /**
  * यात्री मार्गदर्शिका (Plan B6, owner's Visitor Guide design 2026-12-20). Anchors: #timings,
- * #location, #reach, #facilities, #guidelines, #best-time, #stay, #nearby, #tips. Distances and
+ * #location, #reach, #facilities, #guidelines, #best-time, #stay, #nearby, #yojana (Plan I visit
+ * planner), #tips. Distances and
  * facilities show "to be confirmed" until the temple office confirms them (content/facts.ts).
  */
-export function YatraPage({ locale }: { locale: Locale }) {
+export async function YatraPage({ locale }: { locale: Locale }) {
   const m = getMessages(locale);
+  const config = await getTimingConfig();
   const crumbs = [{ name: y.hero.title[locale], path: PATH }];
   const slots = templeTimings.base.darshan;
   const c = brand.contact;
@@ -79,6 +84,7 @@ export function YatraPage({ locale }: { locale: Locale }) {
           { id: "facilities", label: y.nav.facilities[locale], icon: Building01Icon },
           { id: "guidelines", label: y.nav.guidelines[locale], icon: CheckListIcon },
           { id: "nearby", label: y.nav.nearby[locale], icon: MapsLocation01Icon },
+          { id: "yojana", label: y.planner.navLabel[locale], icon: Route01Icon },
           { id: "tips", label: y.nav.tips[locale], icon: BulbIcon },
         ]}
       />
@@ -224,6 +230,13 @@ export function YatraPage({ locale }: { locale: Locale }) {
           </div>
         </section>
       </div>
+
+      <section id="yojana" aria-labelledby="yojana-title" className="mx-auto max-w-[1180px] scroll-mt-24 px-4 pt-12 xl:px-0">
+        <OrnateHeading id="yojana-title" title={y.planner.title[locale]} lead={y.planner.lead[locale]} />
+        <div className="mt-6">
+          <VisitPlanner locale={locale} config={config} places={pictures.places.map((p) => ({ id: p.id, title: p.title }))} />
+        </div>
+      </section>
 
       <CtaBand icon={Clock01Icon} title={y.cta.title[locale]} lead={y.cta.lead[locale]}>
         <NavLink route="darshan" locale={locale} comingSoon={m.comingSoon} className={buttonVariants({ variant: "gold", size: "lg" })}>

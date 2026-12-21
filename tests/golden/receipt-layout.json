@@ -1,0 +1,261 @@
+{
+  "runs": [
+    {
+      "text": "Example Trust",
+      "x": 50,
+      "y": 68,
+      "size": 18,
+      "bold": true,
+      "color": "maroon"
+    },
+    {
+      "text": "श्री बड़े हनुमान जी मंदिर · Shri Bade Hanuman Ji Mandir",
+      "x": 50,
+      "y": 94.1,
+      "size": 11.5,
+      "bold": false,
+      "color": "ink"
+    },
+    {
+      "text": "Example address",
+      "x": 50,
+      "y": 110.8,
+      "size": 10,
+      "bold": false,
+      "color": "muted"
+    },
+    {
+      "text": "पंजीकरण सं. · Reg. No.: REG/1 · PAN: AAATE0000E",
+      "x": 50,
+      "y": 125.3,
+      "size": 10,
+      "bold": false,
+      "color": "muted"
+    },
+    {
+      "text": "दान रसीद · Donation Receipt",
+      "x": 50,
+      "y": 167.8,
+      "size": 16,
+      "bold": true,
+      "color": "maroon"
+    },
+    {
+      "text": "रसीद सं. · Receipt No.",
+      "x": 50,
+      "y": 201,
+      "size": 10.5,
+      "bold": false,
+      "color": "muted"
+    },
+    {
+      "text": "DN/2026-27/000123",
+      "x": 215,
+      "y": 201,
+      "size": 11.5,
+      "bold": true,
+      "color": "ink"
+    },
+    {
+      "text": "दिनांक · Date",
+      "x": 50,
+      "y": 221.7,
+      "size": 10.5,
+      "bold": false,
+      "color": "muted"
+    },
+    {
+      "text": "20 दिसंबर 2026 · 20 December 2026",
+      "x": 215,
+      "y": 221.7,
+      "size": 11.5,
+      "bold": false,
+      "color": "ink"
+    },
+    {
+      "text": "दाता · Donor",
+      "x": 50,
+      "y": 242.3,
+      "size": 10.5,
+      "bold": false,
+      "color": "muted"
+    },
+    {
+      "text": "क्षितिज द्विवेदी",
+      "x": 215,
+      "y": 242.3,
+      "size": 11.5,
+      "bold": false,
+      "color": "ink"
+    },
+    {
+      "text": "के नाम से · In the name of",
+      "x": 50,
+      "y": 263,
+      "size": 10.5,
+      "bold": false,
+      "color": "muted"
+    },
+    {
+      "text": "स्व. श्रीमती कृष्णा देवी",
+      "x": 215,
+      "y": 263,
+      "size": 11.5,
+      "bold": false,
+      "color": "ink"
+    },
+    {
+      "text": "उद्देश्य · Purpose",
+      "x": 50,
+      "y": 283.7,
+      "size": 10.5,
+      "bold": false,
+      "color": "muted"
+    },
+    {
+      "text": "भंडारा · Bhandara",
+      "x": 215,
+      "y": 283.7,
+      "size": 11.5,
+      "bold": false,
+      "color": "ink"
+    },
+    {
+      "text": "राशि · Amount",
+      "x": 50,
+      "y": 304.4,
+      "size": 10.5,
+      "bold": false,
+      "color": "muted"
+    },
+    {
+      "text": "₹1,100.50",
+      "x": 215,
+      "y": 304.4,
+      "size": 11.5,
+      "bold": true,
+      "color": "ink"
+    },
+    {
+      "text": "शब्दों में · In words",
+      "x": 50,
+      "y": 325,
+      "size": 10.5,
+      "bold": false,
+      "color": "muted"
+    },
+    {
+      "text": "Rupees One Thousand One Hundred and Fifty Paise Only",
+      "x": 215,
+      "y": 325,
+      "size": 11.5,
+      "bold": false,
+      "color": "ink"
+    },
+    {
+      "text": "भुगतान · Payment",
+      "x": 50,
+      "y": 345.7,
+      "size": 10.5,
+      "bold": false,
+      "color": "muted"
+    },
+    {
+      "text": "Online (upi) · pay_TEST000000001",
+      "x": 215,
+      "y": 345.7,
+      "size": 11.5,
+      "bold": false,
+      "color": "ink"
+    },
+    {
+      "text": "दाता का PAN · Donor PAN",
+      "x": 50,
+      "y": 366.4,
+      "size": 10.5,
+      "bold": false,
+      "color": "muted"
+    },
+    {
+      "text": "XXXXXX234F",
+      "x": 215,
+      "y": 366.4,
+      "size": 11.5,
+      "bold": false,
+      "color": "ink"
+    },
+    {
+      "text": "पता · Address",
+      "x": 50,
+      "y": 387.1,
+      "size": 10.5,
+      "bold": false,
+      "color": "muted"
+    },
+    {
+      "text": "क्षितिज द्विवेदी, 12, परीक्षण मार्ग, प्रयागराज, उत्तर प्रदेश, 211001",
+      "x": 215,
+      "y": 387.1,
+      "size": 11.5,
+      "bold": false,
+      "color": "ink"
+    },
+    {
+      "text": "यह दान आयकर अधिनियम, 1961 की धारा 80G के अंतर्गत है। ट्रस्ट का URN: AAATE0000EE20241, दिनांक 01-04-2024।",
+      "x": 50,
+      "y": 431.7,
+      "size": 10.5,
+      "bold": false,
+      "color": "ink"
+    },
+    {
+      "text": "This donation is made under section 80G of the Income-tax Act, 1961. Trust URN: AAATE0000EE20241 dated",
+      "x": 50,
+      "y": 447,
+      "size": 10.5,
+      "bold": false,
+      "color": "ink"
+    },
+    {
+      "text": "01-04-2024.",
+      "x": 50,
+      "y": 462.2,
+      "size": 10.5,
+      "bold": false,
+      "color": "ink"
+    },
+    {
+      "text": "विदेशी स्रोत से योगदान स्वीकार नहीं किया जाता। · Contributions from foreign sources are not accepted.",
+      "x": 50,
+      "y": 513.4,
+      "size": 9.5,
+      "bold": false,
+      "color": "muted"
+    },
+    {
+      "text": "यह कंप्यूटर से बनी रसीद है। · This is a computer-generated receipt.",
+      "x": 50,
+      "y": 527.2,
+      "size": 9.5,
+      "bold": false,
+      "color": "muted"
+    }
+  ],
+  "rules": [
+    {
+      "x1": 50,
+      "x2": 545.28,
+      "y": 145.8
+    },
+    {
+      "x1": 50,
+      "x2": 545.28,
+      "y": 413.7
+    },
+    {
+      "x1": 50,
+      "x2": 545.28,
+      "y": 495.4
+    }
+  ]
+}

@@ -10,6 +10,7 @@ import { PageHero } from "@/components/ramdoot/page-hero";
 import { SitePage } from "@/components/ramdoot/site-page";
 import { buttonVariants } from "@/components/ui/button";
 import { JsonLd, pageGraph } from "@/components/seo/json-ld";
+import { SevaCatalogue } from "@/components/pages/seva-online";
 import { pictures } from "@/content/temple/images";
 import { sevaPage as s } from "@/content/temple/seva";
 import { getMessages, type Locale } from "@/lib/i18n";
@@ -76,6 +77,8 @@ export function SevaPage({ locale }: { locale: Locale }) {
         </ul>
         <p className="mt-5 rounded-2xl border border-dashed border-gold/60 bg-paper px-4 py-3 text-center text-[14.5px] leading-[1.6] text-rd-muted">{s.pending[locale]}</p>
       </section>
+
+      <SevaCatalogue locale={locale} />
 
       <section aria-labelledby="how-title" className="mx-auto max-w-[1180px] px-4 pt-14 xl:px-0">
         <OrnateHeading id="how-title" title={s.howNow.title[locale]} />

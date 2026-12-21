@@ -7,7 +7,8 @@ import { MantraStrip, Section, StatsBand, Ticker } from "@/components/ramdoot/ba
 import { BottomTabBar } from "@/components/ramdoot/bottom-tab-bar";
 import { BrandLockup } from "@/components/ramdoot/brand-mark";
 import { ArticleCard, AudioCard, FestivalCard } from "@/components/ramdoot/cards";
-import { BookingDemo, ReaderDemo } from "@/components/ramdoot/demos";
+import { BookingDemo, ReaderDemo, SevaDayPickerDemo } from "@/components/ramdoot/demos";
+import { Image01Icon, UserCheck01Icon, Video01Icon } from "@hugeicons/core-free-icons";
 import { DonationForm } from "@/components/ramdoot/donation-form";
 import { Faq } from "@/components/ramdoot/faq";
 import { Footer } from "@/components/ramdoot/footer";
@@ -259,7 +260,18 @@ export function ComponentGallery({ locale, path }: { locale: Locale; path: strin
                 />
               ))}
             </div>
+            <p className="mt-6 text-[14px] text-rd-muted">{locale === "hi" ? "ऑनलाइन बुकिंग चालू होने पर: पूरा कार्ड एक लिंक, प्रमाण/उपस्थिति बैज" : "With online booking on: the whole card is one link, with proof / in-person badges"}</p>
+            <div className="mt-3 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              <SevaCard icon="fire" title={demoSeva[0].title[locale]} body={demoSeva[0].body[locale]} price={`${formatINR(1100)} ${m.seva.from}`} cta={locale === "hi" ? "बुक करें" : "Book"} comingSoon={m.comingSoon} href="#seva-card" badges={[{ icon: Video01Icon, label: locale === "hi" ? "वीडियो प्रमाण" : "Video proof" }, { icon: UserCheck01Icon, label: locale === "hi" ? "उपस्थित होकर भी" : "In person too" }]} />
+              <SevaCard icon="book" title={demoSeva[1].title[locale]} body={demoSeva[1].body[locale]} price={`${formatINR(501)} ${m.seva.from}`} cta={locale === "hi" ? "बुक करें" : "Book"} comingSoon={m.comingSoon} href="#seva-card" badges={[{ icon: Image01Icon, label: locale === "hi" ? "फ़ोटो प्रमाण" : "Photo proof" }]} />
+            </div>
           </Section>
+        </Specimen>
+
+        <Specimen name="SevaDayPicker" id="seva-day-picker" className="mt-14">
+          <Contain>
+            <SevaDayPickerDemo locale={locale} />
+          </Contain>
         </Specimen>
 
         <Specimen name={L(g.booking, locale)} id="booking" className="mt-14">

@@ -85,9 +85,75 @@ The owner's global standards apply in full: `engineering-workflow`, `secure-deve
 - A local production check against PGlite needs `DB_LOCAL_VERIFY=true`. Then run verify with
   `ADMIN_EXPECTED=true` (admin on) or without it (admin must 404).
 
+## Money: devotee sign-in, basket, payments (Phase D)
+- **Gate:** `commerceReady(env)` in `lib/site.ts`. A money module must be on, and the DB, AUTH key, Razorpay keys, webhook secret and MSG91 keys must all be set. Otherwise `proxy.ts` returns 404 for `/tokri*` and `/khata*`, and `commerceContext()` returns 404 for every page, action and the webhook.
+- **Prices come only from the server.** A money module adds one `CatalogEntry` (`server/commerce/catalog.ts`) to `liveCatalog()` in `lib/server/commerce.ts`, behind its own switch. The basket in localStorage (`rd-basket`) holds choices, never amounts. Use `lib/money.ts`: integer paise, never floats.
+- **The webhook is the only thing that marks a checkout paid.** The browser callback just navigates. Each event id is recorded, so replays do nothing, and `payments` is unique per gateway payment id and append-only. A line that can't be fulfilled gets a refund row and a `refund.issue` job.
+- **No gateway, SMS or HTTP call happens inside a transaction.** Work after a payment goes into the outbox: `enqueue(tx, …)` in the same transaction, run by `/api/jobs/run` (cron with `CRON_SECRET`). A Phase E/F/G fulfilment step is a new job kind with a handler. Never enqueue a kind that has no handler.
+- **Capacity** changes only through `server/commerce/capacity.ts`, using conditional UPDATEs. The DB CHECK `held + booked <= capacity` is the last line of defence.
+- **Consent:** write through `server/devotee/consent.ts` only. `consent_records` is append-only, optional purposes start off, and a change is recorded only when the state actually changes. A new purpose, data item or processor also updates `content/legal` (bump the version) and `/khata/sahmati`.
+- **Third parties:** the Razorpay script is allowed only by the `/tokri/checkout` CSP in `next.config.ts`, and the page loads it only when Pay is pressed. `verify.mjs` checks that every other page's CSP has no gateway origin.
+- Verify with checkout on: `COMMERCE_EXPECTED=true`. Use a test env with fake `rzp_test_` keys, never real ones in a local run.
+
+## Puja booking (Phase E)
+- **Gate:** `sevaContext()` = `commerceReady` + `FEATURE_SEVA_BOOKING`. `proxy.ts` 404s `/seva/*` sub-paths when off; `/seva` itself stays a static info page and shows the catalogue only from `getPublicSevas()`.
+- **Never invent sevas, prices or rules.** Everything a devotee sees before paying (days, capacity, cut-offs, proof type, refund %) is entered by staff in `/admin/seva`. No defaults. Never print a guaranteed result or 80G text.
+- **A booking exists only from a paid line:** `fulfilers` in `server/commerce/payments.ts` calls `createBookingForLine`. A new fulfilment kind adds itself there.
+- **Status moves:** only through `server/seva/bookings.ts` (`move()`); the DB trigger `bookings_transition` refuses any other edge, and `booking_events` is append-only. Never drop either.
+- **Bookings snapshot their rule** (`startsAt`, `cancelCutoffHours`, `cancelRefundPercent`): read the booking's own values, never the seva's current ones, when cancelling or rescheduling.
+- **Messages** go only through the `notify.booking` job (`notify(tx, …)`); they never carry gotra, wish or family names. Proof is a signed link (`server/seva/tokens.ts`), never a public URL.
+- Postgres gotcha: `substring(x from $1)` with a bound text param is read as the regex form. Use `right()`/`left()`.
+
+## Donations and receipts (Phase F)
+- **Gate:** `daanContext()` = `commerceReady` + `brand.features.donations` (`FEATURE_DONATIONS` + trust name, **reg no and PAN**). `proxy.ts` 404s `/daan*` and `/en/daan*` when off. 80G appears only with `brand.trust.has80G` (flag + PAN + URN).
+- **Receipt serials** come only from `nextSerial()` in `server/daan/donations.ts`, inside the payment transaction. The `receipt_series` trigger allows `last + 1` only. Never insert a donation any other way, never reuse or skip a number, never drop the triggers.
+- **Donations and cancellations are append-only.** A wrong receipt is cancelled with a reason (`cancelReceipt`), never edited. A refund writes a reversal through `reverseDonationByLine`.
+- **PAN:** stored sealed (`seal`) + last 4; show `maskPan()` everywhere. The full PAN appears only in the audited Form 10BD export. Messages never carry PAN, address or dedication.
+- **No foreign contributions:** the fulfiller refunds when Razorpay's `international` is not exactly `false`. Don't loosen this without an FCRA decision from the owner.
+- **Receipt PDF** is deterministic (fixed metadata, `useObjectStreams:false`); a layout change updates `tests/golden/receipt-layout.json` with `UPDATE_GOLDEN=1` and a look at the PDF. Fonts load from `assets/fonts/mukta` (traced via `outputFileTracingIncludes`).
+- Verify with donations on: `DAAN_EXPECTED=true` (needs fake `RAMDOOT_TRUST_REG_NO` / `RAMDOOT_TRUST_PAN`).
+
+## Prasad (Phase G)
+- **Gate:** `prasadContext()` = `commerceReady` + `brand.features.prasadShop` (`FEATURE_PRASAD_SHOP` + trust name + `RAMDOOT_FSSAI_NO` + a valid `RAMDOOT_GST_MODE`; `tax_invoice` also needs GSTIN + state). `proxy.ts` 404s `/prasad*` and `/en/prasad*` when off.
+- **Never invent** products, prices, pincodes, fees, HSN codes, GST rates or the pickup place: staff enter them in `/admin/prasad`. A sanctum line only when staff write it.
+- **Server-made lines:** the delivery fee is an `extras()` line appended after the client's lines (keep the client index mapping); the client may never send it. Own-address serviceability is `checkAddress()`.
+- **Bills** come only from `issueInvoiceForCheckout` (a payment finaliser) with `nextInvoiceSerial()` in the payment transaction. `prasad_invoices` and `prasad_order_events` are append-only; `invoice_series` allows +1 only; order status moves only through `server/prasad/orders.ts` (DB trigger checks the edge). Never drop those triggers.
+- **Messages** (`notify.prasad`) never carry the address or gift message; the gift message is erased on delivered/cancelled. Pickup QR and bill links are HMAC tokens (`server/prasad/rules.ts`).
+- No 80G or donation text on prasad. A layout change updates `tests/golden/invoice-layout.json` with `UPDATE_GOLDEN=1` and a look at the PDF.
+- Verify with prasad on: `PRASAD_EXPECTED=true` (needs a fake `RAMDOOT_FSSAI_NO` and `RAMDOOT_GST_MODE`).
+
+## My khata, reminders, live (Phase H)
+- **Rights:** profile, export and erasure go only through `server/devotee/rights.ts`. Export and erase take the devotee from the session, never an id in the URL. Erasure is refused while anything is open, and it keeps receipts, bills, payments and consent rows. A new personal-data table must be added to `exportData` **and** `eraseAccount` in the same change.
+- **Route handlers with no params:** call `await connection()` first if they return early, before touching the request. Otherwise Next prerenders the early response, such as a 404, at build time.
+- **Reminders:** `remindersReady(env)` = the flag + `commerceReady` + a channel. Consent is read per channel (`aarti_push`, `aarti_email`) at send time. Push endpoints are allowed only for the four push services (`validPushSubscription`), checked on save and again on send. Reminder jobs run in their own cron pass (`only` / `except`). A reminder is never sent after its aarti has started.
+- **Live:** staff store a YouTube ID, never a URL, and the code builds the embed URL. Only `/live` and `/en/live` may frame youtube-nocookie (CSP + verify allowlist), and only after a tap.
+- **`/sw.js` is push-only:** no fetch handler, no caching. Adding either needs a Cookie Policy entry.
+- Verify with these on: `REMINDERS_EXPECTED=true` (fake VAPID keys), `LIVE_EXPECTED=true`.
+
+## Engagement (Phase I, batch 1)
+- **Ram naam:** `features.ramNaam` = official + `FEATURE_RAM_NAAM` + DB + valid AUTH key; `proxy.ts` 404s `/(en/)?ram-naam` when off and the actions call `ramNaamContext()`. A page counts only through `countPage()`: signed challenge, proof-of-work, ≥ 20 s, spent once. Never add a third-party captcha (owner decision); never store what the devotee writes.
+- **Sankalps:** only through `server/path/sankalp.ts` (own + open rows, conditional UPDATE). New engagement tables go into `exportData` **and** `eraseAccount`.
+- **Service worker:** caching is opt-in (`rd-offline-v1` exists only after "Save for offline"), GET + same origin, path pages + `/offline` + `/_next/static` only, never account/money/admin/API/live/ram-naam. Widening it needs a Cookie Policy update and the verify check.
+- **Planner:** times only from `resolveDay`; never add durations, distances or travel times without confirmed facts.
+- Verify with Ram naam on: `RAMNAAM_EXPECTED=true` (with `FEATURE_RAM_NAAM=true`, a DB and the AUTH key).
+- DevTools offline emulation does not reach the service worker: test offline by stopping the server.
+
+## Event sign-ups (Phase I, batch 2)
+- **Gate:** `eventsContext()` = `commerceReady` + `brand.features.events` (official + `FEATURE_EVENTS` + a money module, for sign-in). `proxy.ts` 404s `/(en/)?karyakram/*`, `/(en/)?khata/karyakram`, `/admin/karyakram` when off; actions check again.
+- **One service:** every change goes through `server/events/events.ts`. It locks the event row, moves the counters with the registration in one transaction, and promotes the oldest waitlisted person when a place frees up. The DB CHECKs and the partial unique index are the last line; never write `event_registrations` elsewhere.
+- **Never invent events:** title, time, place, places and waitlist size come only from staff in `/admin/karyakram`. No price, no 80G text: sign-ups are free.
+- **Privacy:** staff see masked phones only; messages (`notify.event`) carry name, title and time only; rows go 90 days after the event; erasure calls `releaseForErasure` (releases places, then deletes).
+- Verify with events on: `EVENTS_EXPECTED=true` (with `FEATURE_EVENTS=true` and a money module).
+
+## Form 10BE and donation figures (Phase I, batch 3)
+- **Never make our own Form 10BE:** it comes from the income-tax portal after Form 10BD. Staff record the 10BD (`recordFiling`) and attach the portal PDF (`attachCertificate`, route `/admin/hisaab/10be/upload`). The PAN-ending match against standing 80G receipts is the guard against a wrong account; never remove it.
+- `tenbd_filings` is append-only and `tenbe_certificates` is never updated (triggers in `0014`). Never drop them. The PDF is served only from `/khata/daan/10be/[id]` as an attachment with the sandbox CSP (`next.config.ts`).
+- **Figures** come only from `publicIncome()` / `summariseIncome()` (`MIN_GROUP` = 5): never show a fund or month below it, never add figures typed by hand, never show spending without an owner decision. Gate: `features.transparency` (donations + `FEATURE_TRANSPARENCY`).
+- Verify with figures on: `TRANSPARENCY_EXPECTED=true`.
+
 ## Privacy, security, legal
 - Public pages set **no cookies** and load **no third-party resources**. The only exceptions
-  will be the payment gateway on checkout and the stream player on `/live` (after a tap): add
+  are the payment gateway on checkout and the stream player on `/live` (after a tap): add
   them to `thirdPartyAllowlist` in `scripts/verify.mjs` and the CSP in `next.config.ts` together.
 - Analytics or any tracker needs a consent banner (Reject = Accept prominence) and a Cookie
   Policy entry **before** it ships.

@@ -16,6 +16,9 @@ export const consentPurposes = {
   account: { required: true },
   checkout: { required: true },
   whatsapp_updates: { required: false },
+  // Phase H (owner decision 2026-12-20): aarti reminders by web push and by email, one consent each.
+  aarti_push: { required: false },
+  aarti_email: { required: false },
 } as const;
 export type ConsentPurpose = keyof typeof consentPurposes;
 export const optionalPurposes = (Object.keys(consentPurposes) as ConsentPurpose[]).filter((p) => !consentPurposes[p].required);

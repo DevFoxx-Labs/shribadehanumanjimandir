@@ -27,10 +27,19 @@ export type PricedLine = {
   details: Record<string, unknown> | null;
 };
 
+export type Address = { name: string; line1: string; line2?: string | null; city: string; state: string; pincode: string };
+
 export interface CatalogEntry {
   kind: LineKind;
   /** Re-prices and re-validates one line from the database. Throws InputError when unavailable. */
   price(db: Db | Tx, line: LineInput, now: Date): Promise<PricedLine>;
+  /**
+   * Lines the server adds by itself after pricing the devotee's lines (Phase G: the delivery
+   * fee). The client never sends these; a client line with the same ref is refused by price().
+   */
+  extras?(db: Db | Tx, priced: readonly PricedLine[], now: Date): Promise<PricedLine[]>;
+  /** Checks the checkout address for this module's lines (Phase G: the pincode is served). */
+  checkAddress?(db: Db | Tx, priced: readonly PricedLine[], address: Address | null): Promise<void>;
 }
 
 export type Catalog = ReadonlyMap<string, CatalogEntry>;

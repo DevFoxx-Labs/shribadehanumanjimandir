@@ -29,6 +29,83 @@
       "when": 1797773940744,
       "tag": "0003_money_append_only",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797782792105,
+      "tag": "0004_seva",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797782795849,
+      "tag": "0005_seva_guards",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797785187546,
+      "tag": "0006_daan",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797785196475,
+      "tag": "0007_daan_guards",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797787060822,
+      "tag": "0008_prasad",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797787082618,
+      "tag": "0009_prasad_guards",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797789270536,
+      "tag": "0010_phase_h",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1797879716356,
+      "tag": "0011_phase_i",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1797882396679,
+      "tag": "0012_phase_i_events",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1797884588980,
+      "tag": "0013_phase_i_tenbe",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1797884595078,
+      "tag": "0014_phase_i_tenbe_guards",
+      "breakpoints": true
     }
   ]
 }

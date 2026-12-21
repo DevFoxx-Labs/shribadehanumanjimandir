@@ -46,3 +46,57 @@ export async function getObject(key: string): Promise<Response | null> {
   const res = await s.client.fetch(objectUrl(s.base, key), { signal: AbortSignal.timeout(10_000) });
   return res.ok ? res : null;
 }
+
+/* ---------- Seva proofs (Plan E3/E4): private, never public-cacheable ---------- */
+
+const proofKey = /^proofs\/[A-Za-z0-9_-]{32}\.(mp4|mov|jpg|png|webp)$/;
+
+function proofUrl(base: string, key: string): string {
+  if (!proofKey.test(key)) throw new Error("invalid object key");
+  return `${base}/${key}`;
+}
+
+/** The R2 origin the admin page's CSP must allow for the direct browser upload (connect-src). */
+export function storageOrigin(): string | null {
+  const s = r2();
+  return s ? new URL(s.base).origin : null;
+}
+
+/** What server/seva/proofs.ts needs; null when R2 isn't configured (uploads refused). */
+export function proofStorage(): import("@/server/seva/proofs").ProofStorage | null {
+  const s = r2();
+  if (!s) return null;
+  return {
+    async presignPut(key, contentType, expiresSeconds) {
+      const url = new URL(proofUrl(s.base, key));
+      url.searchParams.set("X-Amz-Expires", String(expiresSeconds));
+      const signed = await s.client.sign(url.toString(), { method: "PUT", headers: { "Content-Type": contentType }, aws: { signQuery: true } });
+      return signed.url;
+    },
+    async head(key) {
+      const res = await s.client.fetch(proofUrl(s.base, key), { method: "HEAD", signal: AbortSignal.timeout(10_000) });
+      if (res.status === 404) return null;
+      if (!res.ok) throw new Error(`storage head failed (${res.status})`);
+      return { size: Number(res.headers.get("content-length") ?? 0), contentType: res.headers.get("content-type") };
+    },
+    async readStart(key, bytes) {
+      const res = await s.client.fetch(proofUrl(s.base, key), { headers: { Range: `bytes=0-${bytes - 1}` }, signal: AbortSignal.timeout(10_000) });
+      if (!res.ok) return null;
+      return new Uint8Array(await res.arrayBuffer()).slice(0, bytes);
+    },
+    async remove(key) {
+      const res = await s.client.fetch(proofUrl(s.base, key), { method: "DELETE", signal: AbortSignal.timeout(10_000) });
+      if (!res.ok && res.status !== 404) throw new Error(`storage delete failed (${res.status})`);
+    },
+  };
+}
+
+/** Streams a proof to the devotee (Range passed through so videos can seek). */
+export async function streamProof(key: string, range: string | null): Promise<Response | null> {
+  const s = r2();
+  if (!s) return null;
+  const headers: Record<string, string> = {};
+  if (range && /^bytes=\d*-\d*$/.test(range)) headers.Range = range;
+  const res = await s.client.fetch(proofUrl(s.base, key), { headers, signal: AbortSignal.timeout(30_000) });
+  return res.ok || res.status === 206 ? res : null;
+}

@@ -4,6 +4,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { Icon } from "@/components/icon";
 import { NavLink } from "@/components/ramdoot/nav-link";
+import { KaryakramLink } from "@/components/pages/karyakram";
 import { OrnateHeading } from "@/components/ramdoot/ornate-heading";
 import { CtaBand, Invocation, PanelCard, TickList } from "@/components/ramdoot/page-blocks";
 import { PageHero } from "@/components/ramdoot/page-hero";
@@ -78,6 +79,7 @@ export async function UtsavIndexPage({ locale }: { locale: Locale }) {
           {m.nav.darshan}
           <Icon icon={ArrowRight02Icon} size={18} />
         </NavLink>
+        <KaryakramLink locale={locale} className={buttonVariants({ variant: "white", size: "lg" })} />
       </CtaBand>
       <Invocation text={m.jaiShriHanuman} />
     </SitePage>

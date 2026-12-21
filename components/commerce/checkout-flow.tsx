@@ -3,9 +3,10 @@
 import { LockIcon } from "@hugeicons/core-free-icons";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, useTransition } from "react";
-import { requestOtpAction, signOutDevoteeAction, startCheckoutAction, verifyOtpAction, type Fail } from "@/app/tokri/actions";
+import { useState, useTransition } from "react";
+import { startCheckoutAction } from "@/app/tokri/actions";
 import { useQuote } from "@/components/commerce/basket-view";
+import { otpError, PhoneSignIn } from "@/components/commerce/phone-sign-in";
 import { Icon } from "@/components/icon";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { checkoutText as t, errorText, fill } from "@/content/commerce/text";
@@ -33,11 +34,6 @@ function loadGateway(): Promise<RazorpayCtor> {
   });
 }
 
-function errorMessage(f: Fail, locale: Locale, itemTitle?: string): string {
-  const text = errorText[f.error]?.[locale] ?? errorText.generic[locale];
-  return fill(text, { s: f.retryAfter ?? 30, item: itemTitle ?? "" });
-}
-
 /**
  * Checkout (DESIGN §4.5): one page, progressive. 1 mobile → OTP; 2 email (optional); 3 address
  * only if a line needs one; 4 the processing notice + an UNTICKED optional WhatsApp box; 5 pay.
@@ -50,11 +46,6 @@ export function CheckoutFlow({ locale, signedIn, termsHref, privacyHref, basketH
   const quote = useQuote(lines);
   const [pending, start] = useTransition();
   const [masked, setMasked] = useState<string | null>(signedIn);
-  const [phone, setPhone] = useState("");
-  const [codeSentTo, setCodeSentTo] = useState<string | null>(null);
-  const [code, setCode] = useState("");
-  const [resendAt, setResendAt] = useState(0);
-  const [now, setNow] = useState(() => Date.now());
   const [email, setEmail] = useState("");
   const [address, setAddress] = useState({ name: "", line1: "", line2: "", city: "", state: "", pincode: "" });
   const [whatsapp, setWhatsapp] = useState(false);
@@ -62,56 +53,6 @@ export function CheckoutFlow({ locale, signedIn, termsHref, privacyHref, basketH
   const [note, setNote] = useState<string | null>(null);
   // One key per visit: a double click or a retry after a network error reuses the same checkout.
   const [idempotencyKey] = useState(() => crypto.randomUUID().replace(/-/g, ""));
-  const verifying = useRef(false);
-
-  useEffect(() => {
-    if (!codeSentTo || resendAt <= Date.now()) return;
-    const id = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(id);
-  }, [codeSentTo, resendAt]);
-
-  const verify = (value: string) => {
-    if (verifying.current || !/^\d{6}$/.test(value)) return;
-    verifying.current = true;
-    setError(null);
-    start(async () => {
-      const r = await verifyOtpAction(phone, value);
-      verifying.current = false;
-      if (r.ok) {
-        setMasked(r.masked);
-        setCodeSentTo(null);
-        setCode("");
-      } else setError(errorMessage(r, locale));
-    });
-  };
-
-  // WebOTP (Android Chrome): fills the code from the SMS when the template ends with "@<domain> #<code>".
-  useEffect(() => {
-    if (!codeSentTo || !("OTPCredential" in window)) return;
-    const ac = new AbortController();
-    (navigator.credentials.get({ otp: { transport: ["sms"] }, signal: ac.signal } as CredentialRequestOptions) as Promise<(Credential & { code?: string }) | null>)
-      .then((cred) => {
-        if (cred?.code) {
-          setCode(cred.code);
-          verify(cred.code);
-        }
-      })
-      .catch(() => {});
-    return () => ac.abort();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [codeSentTo]);
-
-  const sendCode = () => {
-    setError(null);
-    start(async () => {
-      const r = await requestOtpAction(phone);
-      if (r.ok) {
-        setCodeSentTo(r.masked);
-        setResendAt(Date.now() + r.resendAfter * 1000);
-        setNow(Date.now());
-      } else setError(errorMessage(r, locale));
-    });
-  };
 
   const pay = () => {
     if (!quote?.ok) return;
@@ -127,7 +68,7 @@ export function CheckoutFlow({ locale, signedIn, termsHref, privacyHref, basketH
       });
       if (!r.ok) {
         const title = r.position !== undefined && quote.ok ? (locale === "hi" ? quote.lines[r.position]?.titleHi : quote.lines[r.position]?.titleEn) : undefined;
-        setError(errorMessage(r, locale, title));
+        setError(otpError(r, locale, title));
         if (r.error === "signin") setMasked(null);
         return;
       }
@@ -166,21 +107,6 @@ export function CheckoutFlow({ locale, signedIn, termsHref, privacyHref, basketH
     );
   }
 
-  const resendLeft = Math.max(0, Math.ceil((resendAt - now) / 1000));
-  const agree = t.agreeNotice[locale].split(/(\{terms\}|\{privacy\})/).map((part, i) =>
-    part === "{terms}" ? (
-      <Link key={i} href={termsHref} className="font-semibold text-sindoor-dark underline">
-        {t.terms[locale]}
-      </Link>
-    ) : part === "{privacy}" ? (
-      <Link key={i} href={privacyHref} className="font-semibold text-sindoor-dark underline">
-        {t.privacy[locale]}
-      </Link>
-    ) : (
-      part
-    ),
-  );
-
   return (
     <div className="grid gap-5">
       {/* 1. Mobile + OTP */}
@@ -188,61 +114,7 @@ export function CheckoutFlow({ locale, signedIn, termsHref, privacyHref, basketH
         <h2 id="co-phone" className="font-head text-[20px] font-bold text-maroon">
           1 · {t.phoneLabel[locale]}
         </h2>
-        {masked ? (
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="text-[16px]">
-              {t.signedInAs[locale]} <strong>{masked}</strong>
-            </p>
-            <button type="button" className="min-h-11 text-[15px] font-semibold text-sindoor-dark underline" onClick={() => start(async () => void (await signOutDevoteeAction(), setMasked(null)))}>
-              {t.signOut[locale]}
-            </button>
-          </div>
-        ) : codeSentTo ? (
-          <form
-            className="grid gap-3"
-            onSubmit={(e) => {
-              e.preventDefault();
-              verify(code);
-            }}
-          >
-            <p className="text-[15px] text-rd-ink-2">
-              {t.codeSentTo[locale]} <strong>{codeSentTo}</strong>
-            </p>
-            <label className="grid gap-1.5">
-              <span className="text-[14.5px] font-semibold">{t.codeLabel[locale]}</span>
-              <input value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))} inputMode="numeric" autoComplete="one-time-code" pattern="\d{6}" maxLength={6} required className={cn(input, "max-w-56 text-center font-mono text-[22px] tracking-[0.4em]")} />
-            </label>
-            <div className="flex flex-wrap items-center gap-3">
-              <Button type="submit" disabled={pending || code.length !== 6}>
-                {t.verify[locale]}
-              </Button>
-              <button type="button" disabled={pending || resendLeft > 0} onClick={sendCode} className="min-h-11 text-[15px] font-semibold text-sindoor-dark underline disabled:no-underline disabled:opacity-60">
-                {resendLeft > 0 ? fill(t.resendIn[locale], { s: resendLeft }) : t.resend[locale]}
-              </button>
-              <button type="button" onClick={() => setCodeSentTo(null)} className="min-h-11 text-[15px] text-rd-ink-2 underline">
-                {t.changePhone[locale]}
-              </button>
-            </div>
-          </form>
-        ) : (
-          <form
-            className="grid gap-3"
-            onSubmit={(e) => {
-              e.preventDefault();
-              sendCode();
-            }}
-          >
-            <label className="grid gap-1.5">
-              <span className="text-[14.5px] font-semibold">{t.phoneLabel[locale]}</span>
-              <input value={phone} onChange={(e) => setPhone(e.target.value)} type="tel" inputMode="tel" autoComplete="tel-national" maxLength={16} required className={cn(input, "max-w-72")} />
-              <span className="text-[13.5px] text-rd-muted">{t.phoneHint[locale]}</span>
-            </label>
-            <Button type="submit" disabled={pending} className="justify-self-start">
-              {t.sendCode[locale]}
-            </Button>
-            <p className="text-[14px] text-rd-ink-2">{agree}</p>
-          </form>
-        )}
+        <PhoneSignIn locale={locale} signedIn={masked} termsHref={termsHref} privacyHref={privacyHref} onChange={setMasked} />
       </section>
 
       {masked ? (

@@ -38,6 +38,11 @@ export async function readDevoteeSession(db: Db, token: string | undefined, now:
   if (now.getTime() - row.s.lastSeenAt.getTime() > 60 * 60 * 1000) {
     await db.update(devoteeSessions).set({ lastSeenAt: now }).where(eq(devoteeSessions.id, id));
   }
+  // An erased account (ACC-13) never has a session again: its sessions were deleted with it.
+  if (row.d.deletedAt || !row.d.phone) {
+    await db.delete(devoteeSessions).where(eq(devoteeSessions.id, id));
+    return null;
+  }
   return { sessionId: id, devotee: { id: row.d.id, phone: row.d.phone, email: row.d.email, name: row.d.name } };
 }
 

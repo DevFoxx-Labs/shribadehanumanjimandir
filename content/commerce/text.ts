@@ -108,7 +108,7 @@ export const sahmatiText = {
   saved: { hi: "सहेजा गया", en: "Saved" },
   history: { hi: "इतिहास", en: "History" },
   required: { hi: "खाता और भुगतान के लिए आवश्यक सहमति खाता बंद करने पर ही समाप्त होती है। खाता बंद करने, अपना डेटा पाने या सुधारने के लिए शिकायत अधिकारी को लिखें।", en: "Consent needed for the account and payments ends only when the account is closed. To close the account, get a copy of your data or correct it, write to the Grievance Officer." },
-  purpose: { account: { hi: "खाता", en: "Account" }, checkout: { hi: "भुगतान प्रक्रिया", en: "Checkout processing" }, whatsapp_updates: { hi: "WhatsApp सूचनाएँ", en: "WhatsApp updates" } } as Record<string, L>,
+  purpose: { account: { hi: "खाता", en: "Account" }, checkout: { hi: "भुगतान प्रक्रिया", en: "Checkout processing" }, whatsapp_updates: { hi: "WhatsApp सूचनाएँ", en: "WhatsApp updates" }, aarti_push: { hi: "आरती रिमाइंडर (ब्राउज़र सूचना)", en: "Aarti reminders (browser notification)" }, aarti_email: { hi: "आरती रिमाइंडर (ईमेल)", en: "Aarti reminders (email)" } } as Record<string, L>,
   status: { granted: { hi: "दी", en: "Given" }, denied: { hi: "नहीं दी", en: "Not given" }, withdrawn: { hi: "वापस ली", en: "Withdrawn" } } as Record<string, L>,
   method: {
     signup_notice: { hi: "साइन-इन सूचना", en: "sign-in notice" },
@@ -127,6 +127,7 @@ export const errorText = {
   sold_out: { hi: "\"{item}\" अभी-अभी भर गया। कृपया इसे हटाकर फिर कोशिश करें।", en: "\"{item}\" has just sold out. Please remove it and try again." },
   unavailable: { hi: "टोकरी की कोई चीज़ अब उपलब्ध नहीं है।", en: "Something in your basket is no longer available." },
   address: { hi: "कृपया पूरा पता और सही पिन कोड लिखें।", en: "Please enter the full address and a valid PIN code." },
+  pincode: { hi: "इस पिन कोड पर अभी प्रसाद की डिलीवरी नहीं होती। प्रसाद को काउंटर से लेना चुनें या दूसरा पता दें।", en: "We don't deliver prasad to this PIN code yet. Choose counter pickup for the prasad, or another address." },
   email: { hi: "ईमेल सही नहीं लगता।", en: "That email doesn't look right." },
   expired: { hi: "समय समाप्त हो गया; कृपया फिर से भुगतान शुरू करें।", en: "This took too long; please start the payment again." },
   signin: { hi: "कृपया पहले मोबाइल से पुष्टि करें।", en: "Please confirm your mobile number first." },

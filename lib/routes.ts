@@ -18,7 +18,7 @@ export const routes: Record<RouteKey, { path: string; ready: boolean }> = {
   path: { path: "/path", ready: true },
   seva: { path: "/seva", ready: true },
   offerings: { path: "/online-seva", ready: false },
-  prasad: { path: "/prasad", ready: false },
+  prasad: { path: "/prasad", ready: true },
   utsav: { path: "/utsav", ready: true },
   articles: { path: "/lekh", ready: true },
   yatra: { path: "/yatra", ready: true },
@@ -27,8 +27,11 @@ export const routes: Record<RouteKey, { path: string; ready: boolean }> = {
   contact: { path: "/sampark", ready: true },
   ramDarbar: { path: "/ram-darbar", ready: true },
   timings: { path: "/darshan", ready: true },
-  live: { path: "/live", ready: false },
-  daan: { path: "/daan", ready: false },
+  live: { path: "/live", ready: true },
+  daan: { path: "/daan", ready: true },
+  ramNaam: { path: "/ram-naam", ready: true },
+  karyakram: { path: "/karyakram", ready: true },
+  paardarshita: { path: "/paardarshita", ready: true },
 };
 
 /**
@@ -40,6 +43,9 @@ const routeModules: Partial<Record<RouteKey, Feature[]>> = {
   daan: ["donations"],
   prasad: ["prasadShop"],
   live: ["liveDarshan"],
+  ramNaam: ["ramNaam"],
+  karyakram: ["events"],
+  paardarshita: ["transparency"],
   offerings: ["sevaBooking", "donations", "prasadShop", "liveDarshan"],
 };
 
@@ -85,6 +91,7 @@ const footerLinks = {
     { label: { hi: "उत्सव", en: "Festivals" }, route: "utsav" },
     { label: { hi: "राम दरबार", en: "Ram Darbar" }, route: "ramDarbar" },
     { label: { hi: "लेख", en: "Articles" }, route: "articles" },
+    { label: { hi: "दान का हिसाब", en: "Donation Figures" }, route: "paardarshita" },
   ],
 } satisfies Record<"quick" | "explore", FooterLink[]>;
 

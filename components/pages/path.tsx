@@ -1,8 +1,9 @@
-import { ArrowRight02Icon, BookOpen01Icon, Clock01Icon } from "@hugeicons/core-free-icons";
+import { ArrowRight02Icon, BookOpen01Icon, Clock01Icon, Target02Icon } from "@hugeicons/core-free-icons";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Icon } from "@/components/icon";
 import { PathReader } from "@/components/path/path-reader";
+import { OfflineSave } from "@/components/pwa/offline-save";
 import { NavLink } from "@/components/ramdoot/nav-link";
 import { OrnateHeading } from "@/components/ramdoot/ornate-heading";
 import { CtaBand, Invocation } from "@/components/ramdoot/page-blocks";
@@ -13,9 +14,11 @@ import { buttonVariants } from "@/components/ui/button";
 import { JsonLd, pageGraph } from "@/components/seo/json-ld";
 import { pathPage as p, pathTexts, upcomingPaths } from "@/content/path";
 import type { PathText } from "@/content/path/types";
+import { offlineText } from "@/content/pwa/text";
 import { pictures } from "@/content/temple/images";
 import { getMessages, localePath, type Locale } from "@/lib/i18n";
 import { absUrl, pageMeta } from "@/lib/seo";
+import { commerceReady } from "@/lib/site";
 
 const PATH = "/path";
 
@@ -25,6 +28,33 @@ export function pathIndexMetadata(locale: Locale): Metadata {
 
 export function pathTextMetadata(locale: Locale, text: PathText): Metadata {
   return pageMeta({ locale, path: `${PATH}/${text.slug}`, title: text.title[locale], description: text.description[locale] });
+}
+
+/** Pages the offline card saves (Plan I): this locale's library + every text, and /offline. */
+function offlinePaths(locale: Locale): string[] {
+  return [localePath(locale, PATH), ...pathTexts.map((t) => localePath(locale, `${PATH}/${t.slug}`)), "/offline"];
+}
+
+/**
+ * Link to the account sankalps (Plan I). Only when sign-in can actually run: built into the
+ * static page, so it appears or goes with the next deploy, like the live page's reminder link.
+ */
+function SankalpLink({ locale, slug }: { locale: Locale; slug?: string }) {
+  if (!commerceReady(process.env)) return null;
+  const href = localePath(locale, "/khata/path") + (slug ? `?path=${slug}` : "");
+  return (
+    <section aria-labelledby="sankalp-link-title" className="rd-card p-5">
+      <h2 id="sankalp-link-title" className="flex items-center gap-2 font-head text-[18px] font-bold text-maroon">
+        <Icon icon={Target02Icon} size={20} className="text-saffron" />
+        {offlineText.sankalp.title[locale]}
+      </h2>
+      <p className="mt-2 text-[14.5px] leading-[1.55] text-rd-ink-2">{offlineText.sankalp.lead[locale]}</p>
+      <a href={href} className="mt-2 inline-flex min-h-11 items-center gap-1.5 font-semibold text-sindoor-dark underline">
+        {offlineText.sankalp.link[locale]}
+        <Icon icon={ArrowRight02Icon} size={17} />
+      </a>
+    </section>
+  );
 }
 
 /** पाठ व स्तुति (Plan B4, PRD PATH-01): the library. Texts not yet proofread are listed, not linked. */
@@ -58,6 +88,10 @@ export function PathIndexPage({ locale }: { locale: Locale }) {
             </li>
           ))}
         </ul>
+        <div className="mt-4 grid gap-4 sm:grid-cols-2">
+          <OfflineSave locale={locale} paths={offlinePaths(locale)} />
+          <SankalpLink locale={locale} />
+        </div>
       </section>
       <section aria-labelledby="upcoming-title" className="mx-auto max-w-[1180px] px-4 pt-12 xl:px-0">
         <OrnateHeading id="upcoming-title" title={p.upcomingTitle[locale]} lead={p.upcomingNote[locale]} />
@@ -123,6 +157,7 @@ export function PathTextPage({ locale, text }: { locale: Locale; text: PathText 
         <PathReader locale={locale} m={m} verses={text.verses} />
         <aside className="grid content-start gap-4 lg:sticky lg:top-24">
           <PathCounter m={m} goal={11} presets={counterPresets} goalLabel={p.reader.goal[locale]} />
+          <SankalpLink locale={locale} slug={text.slug} />
           <section aria-labelledby="vidhi-title" className="rd-card p-5">
             <h2 id="vidhi-title" className="font-head text-[18px] font-bold text-maroon">{p.reader.vidhi[locale]}</h2>
             <ol className="mt-3 grid gap-2.5 text-[14.5px] leading-[1.55] text-rd-ink-2">
@@ -149,6 +184,7 @@ export function PathTextPage({ locale, text }: { locale: Locale; text: PathText 
               </ul>
             </section>
           ) : null}
+          <OfflineSave locale={locale} paths={offlinePaths(locale)} />
         </aside>
       </div>
       <CtaBand icon={Clock01Icon} title={p.reader.aartiCta.title[locale]} lead={p.reader.aartiCta.lead[locale]}>

@@ -116,5 +116,5 @@ export async function verifyOtp(
     return { devotee: existing, created: false };
   });
   const token = await createDevoteeSession(db, devotee.id, meta, now);
-  return { ok: true, token, created, devotee: { id: devotee.id, phone: devotee.phone, email: devotee.email, name: devotee.name } };
+  return { ok: true, token, created, devotee: { id: devotee.id, phone, email: devotee.email, name: devotee.name } };
 }

@@ -28,6 +28,7 @@ export function ExplorePrayagraj({ locale, m }: { locale: Locale; m: Messages })
         <li>
           <NavLink
             route="yatra"
+            hash="yojana"
             locale={locale}
             comingSoon={m.comingSoon}
             className="flex h-full min-h-[180px] flex-col items-center justify-center gap-3 rounded-[18px] bg-linear-to-br from-maroon to-maroon-dark p-5 text-center text-on-dark-head shadow-rd-card aria-disabled:opacity-85"

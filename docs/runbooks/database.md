@@ -78,9 +78,20 @@ For a real incident, do the same, then switch production `DATABASE_URL` to the r
   3. Record it in the change log.
 - A database password leak: rotate it on the provider, update `DATABASE_URL`, redeploy.
 
-## 6. Retention
+## 6. Money tables and jobs (Phase D)
+
+- `payments` and `consent_records` are append-only (migration 0003 triggers): corrections are new rows, such as a refund row. They are never edited.
+- `/api/jobs/run` (cron, every minute, `Authorization: Bearer $CRON_SECRET`):
+  - releases expired capacity holds;
+  - runs due jobs (refunds) with backoff;
+  - applies the retention schedule.
+  A job that keeps failing keeps its `last_error`. Check `select kind, attempts, last_error from jobs where done_at is null and attempts >= max_attempts` until the admin screen exists (known-gaps #28).
+- A refund stuck in `pending` with no `gateway_refund_id`: check the jobs table, then the Razorpay dashboard. Never insert a refund by hand.
+
+## 7. Retention
 
 - `audit_log`: kept for the life of the portal (proof of who changed what). It is append-only by trigger.
 - `staff_sessions`: deleted on sign-out, expiry or idle. Expired rows are removed when read. A periodic purge job is a known gap.
 - `auth_throttle`: one row per key; windows reset in place.
+- `otp_challenges`: 30 days. `devotee_sessions`: removed after expiry. Unpaid `checkouts` (email, address): 24 h after expiry. `webhook_events`: 90 days. Paid checkouts, `payments` and `refunds`: statutory period (CA to confirm).
 - Notices, crowd and overrides: kept as history and hidden when expired or withdrawn.

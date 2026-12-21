@@ -5,7 +5,7 @@ import { confirmSetupAction, startSetupAction, type SetupState } from "@/app/adm
 import { ActionForm } from "@/components/admin/action-form";
 import { Field, inputClass } from "@/components/admin/ui";
 
-/** 2FA set-up: show the secret (and an otpauth link for phones), then confirm with a first code. */
+/** 2FA set-up: a QR to scan, the otpauth link (same phone) and the key, then confirm with a first code. */
 export function SetupFlow() {
   const [state, start, pending] = useActionState<SetupState>(startSetupAction, null);
   if (!state?.ok) {
@@ -24,6 +24,13 @@ export function SetupFlow() {
   return (
     <div className="grid gap-5">
       <ol className="grid list-decimal gap-2 pl-5 text-[15.5px] leading-[1.6] text-rd-ink">
+        {state.qr ? (
+          <li>
+            दूसरे फ़ोन के ऐप से यह QR स्कैन करें · Scan this QR with the authenticator app:
+            {/* Server-made SVG of our own otpauth URI (qrcode package): no user text inside. */}
+            <div role="img" aria-label="2FA QR" className="mt-2 size-[220px] rounded-xl bg-white p-1 ring-1 ring-rd-line" dangerouslySetInnerHTML={{ __html: state.qr }} />
+          </li>
+        ) : null}
         <li>
           इसी फ़ोन पर:{" "}
           <a href={state.uri} className="font-semibold text-sindoor-dark underline">

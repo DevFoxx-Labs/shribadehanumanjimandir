@@ -7,7 +7,7 @@
  * append-only audit_log, which a trigger in the first migration protects).
  */
 import { sql } from "drizzle-orm";
-import { bigint, boolean, check, date, index, integer, jsonb, pgEnum, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { bigint, boolean, check, customType, date, index, integer, jsonb, pgEnum, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 
 const ts = (name: string) => timestamp(name, { withTimezone: true, mode: "date" });
 const createdAt = () => ts("created_at").notNull().defaultNow();
@@ -190,22 +190,28 @@ export const siteSettings = pgTable("site_settings", {
 
 /* ───────────────────────── Phase D: devotees, consent, basket, payments ───────────────────────── */
 
-/** A devotee is created at their first verified phone OTP (PRD ACC-10). No passwords. */
+/**
+ * A devotee is created at their first verified phone OTP (PRD ACC-10). No passwords. An erased
+ * account (ACC-13, Phase H) keeps its row so the consent ledger and statutory financial rows
+ * still point somewhere, but loses phone, email and name: phone is null exactly when deleted.
+ */
 export const devotees = pgTable(
   "devotees",
   {
     id: uuid("id").primaryKey().defaultRandom(),
     /** E.164, Indian mobile only: +91 followed by 10 digits starting 6–9. */
-    phone: text("phone").notNull(),
+    phone: text("phone"),
     email: text("email"),
     name: text("name"),
     phoneVerifiedAt: ts("phone_verified_at").notNull(),
     createdAt: createdAt(),
     updatedAt: ts("updated_at").notNull().defaultNow(),
+    deletedAt: ts("deleted_at"),
   },
   (t) => [
     uniqueIndex("devotees_phone_uq").on(t.phone),
-    check("devotees_phone_e164_in", sql`${t.phone} ~ '^\\+91[6-9][0-9]{9}$'`),
+    check("devotees_phone_e164_in", sql`${t.phone} is null or ${t.phone} ~ '^\\+91[6-9][0-9]{9}$'`),
+    check("devotees_erased", sql`(${t.deletedAt} is null) = (${t.phone} is not null)`),
     check("devotees_email_lower", sql`${t.email} is null or ${t.email} = lower(${t.email})`),
   ],
 );
@@ -473,4 +479,844 @@ export const jobs = pgTable(
     createdAt: createdAt(),
   },
   (t) => [uniqueIndex("jobs_dedupe_uq").on(t.dedupeKey), index("jobs_due_idx").on(t.doneAt, t.runAt)],
+);
+
+/* ---------- Phase E: puja and seva booking ---------- */
+
+/**
+ * A seva the temple offers (PRD SEVA-10), created by staff: no seva, price or rule is ever
+ * typed into the code. `weekdayMask` bit n = weekday n (0 = Sunday, IST). An event-linked seva
+ * (UTSAV-12) has `utsavSlug` and is bookable only on that festival's live dates instead.
+ * Times are minutes after midnight IST. Cancellation: self-service until `cancelCutoffHours`
+ * before the start, refunding `cancelRefundPercent` of the amount to the original method.
+ */
+export const proofType = pgEnum("proof_type", ["video", "photo"]);
+
+export const sevas = pgTable(
+  "sevas",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    slug: text("slug").notNull(),
+    titleHi: text("title_hi").notNull(),
+    titleEn: text("title_en").notNull(),
+    summaryHi: text("summary_hi").notNull(),
+    summaryEn: text("summary_en").notNull(),
+    deityHi: text("deity_hi").notNull(),
+    deityEn: text("deity_en").notNull(),
+    whatHi: text("what_hi").notNull(),
+    whatEn: text("what_en").notNull(),
+    byHi: text("by_hi").notNull(),
+    byEn: text("by_en").notNull(),
+    whereHi: text("where_hi").notNull(),
+    whereEn: text("where_en").notNull(),
+    startMinute: integer("start_minute").notNull(),
+    durationMinutes: integer("duration_minutes").notNull(),
+    weekdayMask: integer("weekday_mask").notNull().default(0),
+    utsavSlug: text("utsav_slug"),
+    dailyCapacity: integer("daily_capacity").notNull(),
+    bookingCutoffHours: integer("booking_cutoff_hours").notNull(),
+    proofType: proofType("proof_type").notNull(),
+    proofSlaHours: integer("proof_sla_hours").notNull(),
+    inPerson: boolean("in_person").notNull().default(false),
+    cancelCutoffHours: integer("cancel_cutoff_hours").notNull(),
+    cancelRefundPercent: integer("cancel_refund_percent").notNull(),
+    published: boolean("published").notNull().default(false),
+    createdBy: uuid("created_by")
+      .notNull()
+      .references(() => staffUsers.id, { onDelete: "restrict" }),
+    createdAt: createdAt(),
+    updatedAt: ts("updated_at").notNull().defaultNow(),
+    archivedAt: ts("archived_at"),
+  },
+  (t) => [
+    uniqueIndex("sevas_slug_uq").on(t.slug),
+    check("sevas_slug_fmt", sql`${t.slug} ~ '^[a-z0-9][a-z0-9-]{1,58}[a-z0-9]$'`),
+    check("sevas_start", sql`${t.startMinute} between 0 and 1439`),
+    check("sevas_duration", sql`${t.durationMinutes} between 5 and 1440`),
+    check("sevas_weekdays", sql`${t.weekdayMask} between 0 and 127`),
+    check("sevas_days_or_utsav", sql`${t.weekdayMask} > 0 or ${t.utsavSlug} is not null`),
+    check("sevas_capacity", sql`${t.dailyCapacity} between 1 and 10000`),
+    check("sevas_cutoff", sql`${t.bookingCutoffHours} between 0 and 720`),
+    check("sevas_sla", sql`${t.proofSlaHours} between 1 and 720`),
+    check("sevas_cancel", sql`${t.cancelCutoffHours} between 0 and 720 and ${t.cancelRefundPercent} between 0 and 100`),
+  ],
+);
+
+/** A package of a seva (₹ price in paise and what it includes). Archived, never deleted. */
+export const sevaPackages = pgTable(
+  "seva_packages",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    sevaId: uuid("seva_id")
+      .notNull()
+      .references(() => sevas.id, { onDelete: "restrict" }),
+    titleHi: text("title_hi").notNull(),
+    titleEn: text("title_en").notNull(),
+    inclusionsHi: text("inclusions_hi").notNull(),
+    inclusionsEn: text("inclusions_en").notNull(),
+    pricePaise: bigint("price_paise", { mode: "number" }).notNull(),
+    popular: boolean("popular").notNull().default(false),
+    /** Premium: a proof of its own per booking (otherwise one proof per seva and day). */
+    proofPerBooking: boolean("proof_per_booking").notNull().default(false),
+    position: integer("position").notNull().default(0),
+    createdAt: createdAt(),
+    archivedAt: ts("archived_at"),
+  },
+  (t) => [index("seva_packages_seva_idx").on(t.sevaId), check("seva_packages_price", sql`${t.pricePaise} > 0 and ${t.pricePaise} <= 10000000000`)],
+);
+
+/** Proof media (PRD SEVA-13): private R2 object, delivered by an expiring link, purged at 90 days. */
+export const proofStatus = pgEnum("proof_status", ["uploading", "ready", "purged"]);
+
+export const proofs = pgTable(
+  "proofs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    sevaId: uuid("seva_id")
+      .notNull()
+      .references(() => sevas.id, { onDelete: "restrict" }),
+    date: date("date").notNull(),
+    /** Null = the batch proof of this seva and day; set = a premium booking's own proof. */
+    bookingId: uuid("booking_id"),
+    objectKey: text("object_key").notNull(),
+    contentType: text("content_type").notNull(),
+    sizeBytes: bigint("size_bytes", { mode: "number" }),
+    status: proofStatus("status").notNull().default("uploading"),
+    uploadedBy: uuid("uploaded_by")
+      .notNull()
+      .references(() => staffUsers.id, { onDelete: "restrict" }),
+    createdAt: createdAt(),
+    readyAt: ts("ready_at"),
+    purgedAt: ts("purged_at"),
+  },
+  (t) => [uniqueIndex("proofs_key_uq").on(t.objectKey), index("proofs_seva_date_idx").on(t.sevaId, t.date), index("proofs_ready_idx").on(t.status, t.readyAt)],
+);
+
+/**
+ * A paid booking (Plan E1). It is created by the payment webhook in the same transaction that
+ * marks the checkout paid (the unpaid stage is the held checkout line), so a booking always has
+ * a payment. Sankalp details and the WhatsApp number are purged 90 days after the proof
+ * (PRD §9). Changes go only through server/seva/bookings.ts, which writes booking_events.
+ */
+export const bookingStatus = pgEnum("booking_status", ["confirmed", "scheduled", "performed", "proof_sent", "closed", "cancelled", "refunded"]);
+
+export const bookings = pgTable(
+  "bookings",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    /** Short code for the counter and messages (no personal data in it). */
+    code: text("code").notNull(),
+    devoteeId: uuid("devotee_id")
+      .notNull()
+      .references(() => devotees.id, { onDelete: "restrict" }),
+    checkoutId: uuid("checkout_id")
+      .notNull()
+      .references(() => checkouts.id, { onDelete: "restrict" }),
+    lineId: uuid("line_id")
+      .notNull()
+      .references(() => checkoutLines.id, { onDelete: "restrict" }),
+    sevaId: uuid("seva_id")
+      .notNull()
+      .references(() => sevas.id, { onDelete: "restrict" }),
+    packageId: uuid("package_id")
+      .notNull()
+      .references(() => sevaPackages.id, { onDelete: "restrict" }),
+    date: date("date").notNull(),
+    /** date + the seva's start time, fixed at booking (moved only by a reschedule). */
+    startsAt: ts("starts_at").notNull(),
+    /** The cancellation rule shown before payment, kept as it was then. */
+    cancelCutoffHours: integer("cancel_cutoff_hours").notNull(),
+    cancelRefundPercent: integer("cancel_refund_percent").notNull(),
+    poolId: uuid("pool_id")
+      .notNull()
+      .references(() => capacityPools.id, { onDelete: "restrict" }),
+    amountPaise: bigint("amount_paise", { mode: "number" }).notNull(),
+    status: bookingStatus("status").notNull().default("confirmed"),
+    proofPerBooking: boolean("proof_per_booking").notNull().default(false),
+    sankalp: jsonb("sankalp"),
+    whatsapp: text("whatsapp"),
+    proofId: uuid("proof_id").references(() => proofs.id, { onDelete: "restrict" }),
+    rescheduleCount: integer("reschedule_count").notNull().default(0),
+    checkedInAt: ts("checked_in_at"),
+    performedAt: ts("performed_at"),
+    proofSentAt: ts("proof_sent_at"),
+    cancelledAt: ts("cancelled_at"),
+    closedAt: ts("closed_at"),
+    purgedAt: ts("purged_at"),
+    createdAt: createdAt(),
+    updatedAt: ts("updated_at").notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("bookings_code_uq").on(t.code),
+    uniqueIndex("bookings_line_uq").on(t.lineId),
+    index("bookings_devotee_idx").on(t.devoteeId, t.date),
+    index("bookings_seva_date_idx").on(t.sevaId, t.date, t.status),
+    check("bookings_amount", sql`${t.amountPaise} > 0`),
+    check("bookings_cancel_rule", sql`${t.cancelCutoffHours} between 0 and 720 and ${t.cancelRefundPercent} between 0 and 100`),
+    check("bookings_reschedules", sql`${t.rescheduleCount} between 0 and 3`),
+    check("bookings_whatsapp", sql`${t.whatsapp} is null or ${t.whatsapp} ~ '^\\+91[6-9][0-9]{9}$'`),
+  ],
+);
+
+/** Each booking's history (devotee-visible). Append-only by trigger. */
+export const bookingEvents = pgTable(
+  "booking_events",
+  {
+    id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+    bookingId: uuid("booking_id")
+      .notNull()
+      .references(() => bookings.id, { onDelete: "restrict" }),
+    fromStatus: bookingStatus("from_status"),
+    toStatus: bookingStatus("to_status").notNull(),
+    /** devotee | staff | system */
+    actorType: text("actor_type").notNull(),
+    actorId: uuid("actor_id"),
+    note: text("note"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("booking_events_booking_idx").on(t.bookingId, t.id), check("booking_events_actor", sql`${t.actorType} in ('devotee', 'staff', 'system')`)],
+);
+
+/* ---------- Phase F: donations and receipts ---------- */
+
+/**
+ * A donation purpose (PRD DAAN-10), created by staff (owner decision 2026-12-20: nothing is
+ * seeded). `where*` is the one line "where your donation goes" shown under the chip.
+ */
+export const daanPurposes = pgTable(
+  "daan_purposes",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    titleHi: text("title_hi").notNull(),
+    titleEn: text("title_en").notNull(),
+    whereHi: text("where_hi").notNull(),
+    whereEn: text("where_en").notNull(),
+    position: integer("position").notNull().default(0),
+    active: boolean("active").notNull().default(false),
+    createdBy: uuid("created_by").references(() => staffUsers.id, { onDelete: "restrict" }),
+    createdAt: createdAt(),
+    updatedAt: ts("updated_at").notNull().defaultNow(),
+    archivedAt: ts("archived_at"),
+  },
+  (t) => [check("daan_purposes_position", sql`${t.position} between 0 and 99`)],
+);
+
+/**
+ * Receipt serials, one row per Indian financial year ("2026-27"). The serial is taken with
+ * `insert … on conflict do update set last = last + 1 returning last` inside the payment
+ * transaction: the row lock serialises donors, and a rollback gives the number back, so the
+ * serials have no gaps and no duplicates (PRD DAAN-12).
+ */
+export const receiptSeries = pgTable(
+  "receipt_series",
+  {
+    fy: text("fy").primaryKey(),
+    last: integer("last").notNull().default(0),
+  },
+  (t) => [check("receipt_series_fy", sql`${t.fy} ~ '^[0-9]{4}-[0-9]{2}$'`), check("receipt_series_last", sql`${t.last} >= 0`)],
+);
+
+/**
+ * One receipt per donation line (PRD DAAN-12), written in the payment transaction. Append-only
+ * by trigger: a receipt is never edited or deleted; a mistake or refund is a row in
+ * `receipt_cancellations` (a reversing entry) and the serial stays used.
+ * PAN is sealed (AES-256-GCM, AUTH_ENCRYPTION_KEY); only the last four characters are plain.
+ */
+export const donations = pgTable(
+  "donations",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    fy: text("fy")
+      .notNull()
+      .references(() => receiptSeries.fy, { onDelete: "restrict" }),
+    serial: integer("serial").notNull(),
+    receiptNo: text("receipt_no").notNull(),
+    devoteeId: uuid("devotee_id")
+      .notNull()
+      .references(() => devotees.id, { onDelete: "restrict" }),
+    checkoutId: uuid("checkout_id")
+      .notNull()
+      .references(() => checkouts.id, { onDelete: "restrict" }),
+    lineId: uuid("line_id")
+      .notNull()
+      .references(() => checkoutLines.id, { onDelete: "restrict" }),
+    paymentId: uuid("payment_id")
+      .notNull()
+      .references(() => payments.id, { onDelete: "restrict" }),
+    purposeId: uuid("purpose_id")
+      .notNull()
+      .references(() => daanPurposes.id, { onDelete: "restrict" }),
+    purposeHi: text("purpose_hi").notNull(),
+    purposeEn: text("purpose_en").notNull(),
+    amountPaise: bigint("amount_paise", { mode: "number" }).notNull(),
+    /** Null when the donor chose anonymous (then never 80G). */
+    donorName: text("donor_name"),
+    anonymous: boolean("anonymous").notNull().default(false),
+    /** "In the name of" (dedication), shown on the receipt. */
+    dedication: text("dedication"),
+    panSealed: text("pan_sealed"),
+    panLast4: text("pan_last4"),
+    address: jsonb("address"),
+    /** True only if the trust had 80G on (with PAN + URN) at payment AND the donor asked for it. */
+    is80G: boolean("is_80g").notNull().default(false),
+    /** The trust's facts as printed on the receipt, fixed at payment. */
+    trust: jsonb("trust").notNull(),
+    method: text("method"),
+    gatewayPaymentId: text("gateway_payment_id").notNull(),
+    /** The donor's declaration: Indian citizen, own funds, from an Indian source (DAAN-13). */
+    declaredIndian: boolean("declared_indian").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex("donations_fy_serial_uq").on(t.fy, t.serial),
+    uniqueIndex("donations_receipt_uq").on(t.receiptNo),
+    uniqueIndex("donations_line_uq").on(t.lineId),
+    index("donations_devotee_idx").on(t.devoteeId, t.createdAt),
+    index("donations_fy_idx").on(t.fy, t.purposeId),
+    check("donations_amount", sql`${t.amountPaise} > 0`),
+    check("donations_serial", sql`${t.serial} > 0`),
+    check("donations_declared", sql`${t.declaredIndian}`),
+    check("donations_80g_pan", sql`not ${t.is80G} or (${t.panSealed} is not null and ${t.address} is not null and not ${t.anonymous})`),
+    check("donations_anonymous", sql`${t.anonymous} = (${t.donorName} is null)`),
+  ],
+);
+
+/** A reversing entry for a receipt (staff with a reason, or an automatic refund). Append-only. */
+export const receiptCancellations = pgTable(
+  "receipt_cancellations",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    donationId: uuid("donation_id")
+      .notNull()
+      .references(() => donations.id, { onDelete: "restrict" }),
+    /** staff | refund */
+    kind: text("kind").notNull(),
+    reason: text("reason").notNull(),
+    actorId: uuid("actor_id").references(() => staffUsers.id, { onDelete: "restrict" }),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("receipt_cancellations_donation_uq").on(t.donationId), check("receipt_cancellations_kind", sql`${t.kind} in ('staff', 'refund')`)],
+);
+
+/**
+ * Lines of the gateway's settlement recon report (owner decision: Settlements API), stored as
+ * fetched so the accounts screen can match them to our payments. Re-fetching a day is a no-op.
+ */
+export const settlementItems = pgTable(
+  "settlement_items",
+  {
+    id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+    gateway: text("gateway").notNull().default("razorpay"),
+    /** payment | refund | adjustment | transfer … */
+    type: text("type").notNull(),
+    entityId: text("entity_id").notNull(),
+    paymentId: text("payment_id"),
+    orderId: text("order_id"),
+    settlementId: text("settlement_id").notNull(),
+    utr: text("utr"),
+    /** Signed: credit positive, debit negative. */
+    amountPaise: bigint("amount_paise", { mode: "number" }).notNull(),
+    feePaise: bigint("fee_paise", { mode: "number" }).notNull().default(0),
+    taxPaise: bigint("tax_paise", { mode: "number" }).notNull().default(0),
+    settledAt: ts("settled_at"),
+    reportDay: date("report_day").notNull(),
+    fetchedAt: ts("fetched_at").notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("settlement_items_uq").on(t.gateway, t.type, t.entityId, t.settlementId), index("settlement_items_payment_idx").on(t.paymentId), index("settlement_items_day_idx").on(t.reportDay)],
+);
+
+/* ---------- Phase G: prasad (PRD PRASAD-10…13, BASKET-03) ---------- */
+
+/**
+ * A prasad product. Staff create every product, price and food fact in /admin/prasad; nothing
+ * is seeded. Stock is a capacity pool (server/commerce/capacity.ts), never a column here.
+ */
+export const prasadProducts = pgTable(
+  "prasad_products",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    slug: text("slug").notNull(),
+    titleHi: text("title_hi").notNull(),
+    titleEn: text("title_en").notNull(),
+    summaryHi: text("summary_hi").notNull(),
+    summaryEn: text("summary_en").notNull(),
+    /** Food needs weight, ingredients and shelf life on the page (FSS labelling, PRASAD-10). */
+    isFood: boolean("is_food").notNull(),
+    weightGrams: integer("weight_grams"),
+    ingredientsHi: text("ingredients_hi"),
+    ingredientsEn: text("ingredients_en"),
+    shelfLifeDays: integer("shelf_life_days"),
+    /** "Offered at the sanctum …": shown only when staff enter it (it must be true). */
+    sanctumNoteHi: text("sanctum_note_hi"),
+    sanctumNoteEn: text("sanctum_note_en"),
+    pricePaise: bigint("price_paise", { mode: "number" }).notNull(),
+    /** Printed on a tax invoice; the CA gives the code and rate. */
+    hsn: text("hsn"),
+    gstRatePercent: integer("gst_rate_percent"),
+    maxPerOrder: integer("max_per_order").notNull(),
+    delivery: boolean("delivery").notNull().default(false),
+    pickup: boolean("pickup").notNull().default(false),
+    poolId: uuid("pool_id")
+      .notNull()
+      .references(() => capacityPools.id, { onDelete: "restrict" }),
+    position: integer("position").notNull().default(0),
+    published: boolean("published").notNull().default(false),
+    createdBy: uuid("created_by").references(() => staffUsers.id, { onDelete: "restrict" }),
+    createdAt: createdAt(),
+    updatedAt: ts("updated_at").notNull().defaultNow(),
+    archivedAt: ts("archived_at"),
+  },
+  (t) => [
+    uniqueIndex("prasad_products_slug_uq").on(t.slug),
+    uniqueIndex("prasad_products_pool_uq").on(t.poolId),
+    check("prasad_products_price", sql`${t.pricePaise} > 0 and ${t.pricePaise} <= 10000000`),
+    check("prasad_products_max", sql`${t.maxPerOrder} between 1 and 20`),
+    check("prasad_products_mode", sql`${t.delivery} or ${t.pickup}`),
+    check("prasad_products_food", sql`not ${t.isFood} or (${t.weightGrams} is not null and ${t.ingredientsHi} is not null and ${t.ingredientsEn} is not null and ${t.shelfLifeDays} is not null)`),
+    check("prasad_products_numbers", sql`(${t.weightGrams} is null or ${t.weightGrams} between 1 and 100000) and (${t.shelfLifeDays} is null or ${t.shelfLifeDays} between 1 and 3650) and ${t.position} between 0 and 99`),
+    check("prasad_products_gst", sql`${t.gstRatePercent} is null or ${t.gstRatePercent} in (0, 5, 12, 18, 28)`),
+  ],
+);
+
+/** One row (id = 1): delivery fee and pickup place, set by staff. Unset = that mode is off. */
+export const prasadSettings = pgTable(
+  "prasad_settings",
+  {
+    id: integer("id").primaryKey(),
+    deliveryOn: boolean("delivery_on").notNull().default(false),
+    deliveryFeePaise: bigint("delivery_fee_paise", { mode: "number" }),
+    freeAbovePaise: bigint("free_above_paise", { mode: "number" }),
+    feeHsn: text("fee_hsn"),
+    feeGstRatePercent: integer("fee_gst_rate_percent"),
+    pickupOn: boolean("pickup_on").notNull().default(false),
+    pickupWhereHi: text("pickup_where_hi"),
+    pickupWhereEn: text("pickup_where_en"),
+    updatedBy: uuid("updated_by").references(() => staffUsers.id, { onDelete: "restrict" }),
+    updatedAt: ts("updated_at").notNull().defaultNow(),
+  },
+  (t) => [
+    check("prasad_settings_single", sql`${t.id} = 1`),
+    check("prasad_settings_fee", sql`(${t.deliveryFeePaise} is null or ${t.deliveryFeePaise} between 0 and 1000000) and (${t.freeAbovePaise} is null or ${t.freeAbovePaise} > 0)`),
+    check("prasad_settings_gst", sql`${t.feeGstRatePercent} is null or ${t.feeGstRatePercent} in (0, 5, 12, 18, 28)`),
+    check("prasad_settings_delivery", sql`not ${t.deliveryOn} or ${t.deliveryFeePaise} is not null`),
+    check("prasad_settings_pickup", sql`not ${t.pickupOn} or (${t.pickupWhereHi} is not null and ${t.pickupWhereEn} is not null)`),
+  ],
+);
+
+/** Pincodes staff deliver to (uploaded list; a courier API can replace it later), with days. */
+export const prasadPincodes = pgTable(
+  "prasad_pincodes",
+  {
+    pincode: text("pincode").primaryKey(),
+    days: integer("days").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [check("prasad_pincodes_code", sql`${t.pincode} ~ '^[1-9][0-9]{5}$'`), check("prasad_pincodes_days", sql`${t.days} between 1 and 30`)],
+);
+
+export const prasadMode = pgEnum("prasad_mode", ["delivery", "pickup"]);
+export const prasadStatus = pgEnum("prasad_status", ["placed", "packed", "dispatched", "delivered", "ready", "collected", "cancelled", "refunded"]);
+
+/** One order per paid prasad line (one product, one destination). Made only by the payment. */
+export const prasadOrders = pgTable(
+  "prasad_orders",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    /** Short code for the counter and messages: "PR-7K2M9QXA". */
+    code: text("code").notNull(),
+    devoteeId: uuid("devotee_id")
+      .notNull()
+      .references(() => devotees.id, { onDelete: "restrict" }),
+    checkoutId: uuid("checkout_id")
+      .notNull()
+      .references(() => checkouts.id, { onDelete: "restrict" }),
+    lineId: uuid("line_id")
+      .notNull()
+      .references(() => checkoutLines.id, { onDelete: "restrict" }),
+    productId: uuid("product_id")
+      .notNull()
+      .references(() => prasadProducts.id, { onDelete: "restrict" }),
+    poolId: uuid("pool_id")
+      .notNull()
+      .references(() => capacityPools.id, { onDelete: "restrict" }),
+    titleHi: text("title_hi").notNull(),
+    titleEn: text("title_en").notNull(),
+    qty: integer("qty").notNull(),
+    amountPaise: bigint("amount_paise", { mode: "number" }).notNull(),
+    /** HSN and GST rate as they were at payment (the invoice prints these). */
+    hsn: text("hsn"),
+    gstRatePercent: integer("gst_rate_percent"),
+    mode: prasadMode("mode").notNull(),
+    /** Delivery address (the devotee's own or a gift recipient's). Null for pickup. */
+    shipTo: jsonb("ship_to"),
+    gift: boolean("gift").notNull().default(false),
+    /** Printed on the gift card; erased once the order is delivered or cancelled. */
+    giftMessage: text("gift_message"),
+    etaDays: integer("eta_days"),
+    courier: text("courier"),
+    tracking: text("tracking"),
+    status: prasadStatus("status").notNull().default("placed"),
+    packedAt: ts("packed_at"),
+    dispatchedAt: ts("dispatched_at"),
+    deliveredAt: ts("delivered_at"),
+    readyAt: ts("ready_at"),
+    collectedAt: ts("collected_at"),
+    cancelledAt: ts("cancelled_at"),
+    createdAt: createdAt(),
+    updatedAt: ts("updated_at").notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("prasad_orders_code_uq").on(t.code),
+    uniqueIndex("prasad_orders_line_uq").on(t.lineId),
+    index("prasad_orders_devotee_idx").on(t.devoteeId, t.createdAt),
+    index("prasad_orders_status_idx").on(t.status, t.createdAt),
+    check("prasad_orders_amount", sql`${t.amountPaise} > 0 and ${t.qty} between 1 and 20`),
+    check("prasad_orders_ship", sql`(${t.mode} = 'delivery') = (${t.shipTo} is not null)`),
+    check("prasad_orders_gift", sql`not ${t.gift} or ${t.mode} = 'delivery'`),
+  ],
+);
+
+/** An order's history: append-only (trigger in 0009_prasad_guards.sql). */
+export const prasadOrderEvents = pgTable(
+  "prasad_order_events",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orderId: uuid("order_id")
+      .notNull()
+      .references(() => prasadOrders.id, { onDelete: "restrict" }),
+    fromStatus: prasadStatus("from_status"),
+    toStatus: prasadStatus("to_status").notNull(),
+    actorType: text("actor_type").notNull(),
+    actorId: uuid("actor_id"),
+    note: text("note"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("prasad_order_events_order_idx").on(t.orderId, t.createdAt), check("prasad_order_events_actor", sql`${t.actorType} in ('devotee', 'staff', 'system')`)],
+);
+
+/** Gap-free invoice / bill-of-supply numbers per financial year (like receipt_series). */
+export const invoiceSeries = pgTable(
+  "invoice_series",
+  {
+    fy: text("fy").primaryKey(),
+    last: integer("last").notNull().default(0),
+  },
+  (t) => [check("invoice_series_fy", sql`${t.fy} ~ '^[0-9]{4}-[0-9]{2}$'`), check("invoice_series_last", sql`${t.last} >= 0`)],
+);
+
+export const invoiceKind = pgEnum("invoice_kind", ["bill_of_supply", "tax_invoice"]);
+
+/** One sale document per paid checkout with prasad (BASKET-03). Append-only. */
+export const prasadInvoices = pgTable(
+  "prasad_invoices",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    fy: text("fy")
+      .notNull()
+      .references(() => invoiceSeries.fy, { onDelete: "restrict" }),
+    serial: integer("serial").notNull(),
+    invoiceNo: text("invoice_no").notNull(),
+    kind: invoiceKind("kind").notNull(),
+    checkoutId: uuid("checkout_id")
+      .notNull()
+      .references(() => checkouts.id, { onDelete: "restrict" }),
+    devoteeId: uuid("devotee_id")
+      .notNull()
+      .references(() => devotees.id, { onDelete: "restrict" }),
+    /** Seller facts as printed (trust name, address, GSTIN, state, FSSAI). */
+    supplier: jsonb("supplier").notNull(),
+    /** Buyer name and address as printed (null for a pickup-only sale with no address). */
+    buyer: jsonb("buyer"),
+    placeOfSupply: text("place_of_supply"),
+    /** Printed rows: title, hsn, qty, unit, amount, taxable, rate, cgst, sgst, igst (paise). */
+    lines: jsonb("lines").notNull(),
+    totalPaise: bigint("total_paise", { mode: "number" }).notNull(),
+    taxPaise: bigint("tax_paise", { mode: "number" }).notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex("prasad_invoices_serial_uq").on(t.fy, t.serial),
+    uniqueIndex("prasad_invoices_no_uq").on(t.invoiceNo),
+    uniqueIndex("prasad_invoices_checkout_uq").on(t.checkoutId),
+    check("prasad_invoices_total", sql`${t.totalPaise} > 0 and ${t.taxPaise} >= 0 and ${t.taxPaise} <= ${t.totalPaise} and ${t.serial} > 0`),
+    check("prasad_invoices_bos_no_tax", sql`${t.kind} = 'tax_invoice' or ${t.taxPaise} = 0`),
+  ],
+);
+
+/* ───────────────────────── Phase H: reminders, web push, live ───────────────────────── */
+
+/**
+ * A browser's web-push subscription (owner decision 2026-12-20: web-push package). The endpoint
+ * is a push-service URL the browser gave us; only allow-listed push-service hosts are stored, so
+ * the sender can't be pointed at any other server (SSRF). Dropped on 404/410 or repeated failure.
+ */
+export const pushSubscriptions = pgTable(
+  "push_subscriptions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    devoteeId: uuid("devotee_id")
+      .notNull()
+      .references(() => devotees.id, { onDelete: "cascade" }),
+    endpoint: text("endpoint").notNull(),
+    p256dh: text("p256dh").notNull(),
+    auth: text("auth").notNull(),
+    failures: integer("failures").notNull().default(0),
+    createdAt: createdAt(),
+    lastOkAt: ts("last_ok_at"),
+  },
+  (t) => [uniqueIndex("push_subscriptions_endpoint_uq").on(t.endpoint), index("push_subscriptions_devotee_idx").on(t.devoteeId), check("push_subscriptions_https", sql`${t.endpoint} like 'https://%'`)],
+);
+
+/**
+ * Which aartis a devotee wants a reminder for (PRD DARSHAN-04). The channels are NOT stored
+ * here: each channel is its own optional consent in the ledger (aarti_push, aarti_email), read
+ * at send time, so withdrawing consent stops the next reminder.
+ */
+export const reminderPrefs = pgTable(
+  "reminder_prefs",
+  {
+    devoteeId: uuid("devotee_id")
+      .primaryKey()
+      .references(() => devotees.id, { onDelete: "cascade" }),
+    aartis: text("aartis").array().notNull(),
+    updatedAt: ts("updated_at").notNull().defaultNow(),
+  },
+  (t) => [check("reminder_prefs_count", sql`cardinality(${t.aartis}) between 1 and 10`)],
+);
+
+export const liveKind = pgEnum("live_kind", ["video", "channel"]);
+
+/** The live stream (PRD DARSHAN-12; owner decision: YouTube, no-cookie, click to load). One row. */
+export const liveSettings = pgTable(
+  "live_settings",
+  {
+    id: integer("id").primaryKey(),
+    kind: liveKind("kind"),
+    youtubeId: text("youtube_id"),
+    noteHi: text("note_hi"),
+    noteEn: text("note_en"),
+    updatedBy: uuid("updated_by").references(() => staffUsers.id, { onDelete: "restrict" }),
+    updatedAt: ts("updated_at").notNull().defaultNow(),
+  },
+  (t) => [
+    check("live_settings_single", sql`${t.id} = 1`),
+    check(
+      "live_settings_id",
+      sql`(${t.kind} is null and ${t.youtubeId} is null) or (${t.kind} = 'video' and ${t.youtubeId} ~ '^[A-Za-z0-9_-]{11}$') or (${t.kind} = 'channel' and ${t.youtubeId} ~ '^UC[A-Za-z0-9_-]{22}$')`,
+    ),
+  ],
+);
+
+/* ---------- Phase I: engagement (batch 1) ---------- */
+
+/**
+ * A devotee's path sankalp (PRD PATH-04, P2 sync): "11 Hanuman Chalisa", counted on the account.
+ * One open sankalp per path; a finished one keeps its row (completedAt) as the devotee's history.
+ */
+export const pathSankalps = pgTable(
+  "path_sankalps",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    devoteeId: uuid("devotee_id")
+      .notNull()
+      .references(() => devotees.id, { onDelete: "cascade" }),
+    pathSlug: text("path_slug").notNull(),
+    goal: integer("goal").notNull(),
+    count: integer("count").notNull().default(0),
+    createdAt: createdAt(),
+    updatedAt: ts("updated_at").notNull().defaultNow(),
+    completedAt: ts("completed_at"),
+  },
+  (t) => [
+    uniqueIndex("path_sankalps_open_uq").on(t.devoteeId, t.pathSlug).where(sql`${t.completedAt} is null`),
+    index("path_sankalps_devotee_idx").on(t.devoteeId),
+    check("path_sankalps_slug", sql`${t.pathSlug} ~ '^[a-z0-9-]{1,60}$'`),
+    check("path_sankalps_goal", sql`${t.goal} between 1 and 1008`),
+    check("path_sankalps_count", sql`${t.count} between 0 and ${t.goal}`),
+    check("path_sankalps_done", sql`(${t.completedAt} is null) = (${t.count} < ${t.goal})`),
+  ],
+);
+
+/** Ram naam lekhan (PRD RAM-02): a signed-in devotee's own total, counted in pages of 108. */
+export const ramNaamDevotees = pgTable(
+  "ram_naam_devotees",
+  {
+    devoteeId: uuid("devotee_id")
+      .primaryKey()
+      .references(() => devotees.id, { onDelete: "cascade" }),
+    pages: integer("pages").notNull().default(0),
+    updatedAt: ts("updated_at").notNull().defaultNow(),
+  },
+  (t) => [check("ram_naam_devotees_pages", sql`${t.pages} >= 0`)],
+);
+
+/** The site-wide Ram naam total (one row): pages of 108, anonymous, no personal data. */
+export const ramNaamSite = pgTable(
+  "ram_naam_site",
+  {
+    id: integer("id").primaryKey(),
+    pages: bigint("pages", { mode: "number" }).notNull().default(0),
+    updatedAt: ts("updated_at").notNull().defaultNow(),
+  },
+  (t) => [check("ram_naam_site_single", sql`${t.id} = 1`), check("ram_naam_site_pages", sql`${t.pages} >= 0`)],
+);
+
+/**
+ * Spent proof-of-work challenges (owner decision 2026-12-22: own PoW, no third party). The id is
+ * the challenge's HMAC tag: UNIQUE makes each challenge count once (no replay). Purged after a day.
+ */
+export const ramNaamSpent = pgTable(
+  "ram_naam_spent",
+  {
+    id: text("id").primaryKey(),
+    spentAt: ts("spent_at").notNull().defaultNow(),
+  },
+  (t) => [index("ram_naam_spent_at_idx").on(t.spentAt), check("ram_naam_spent_id", sql`${t.id} ~ '^[A-Za-z0-9_-]{43}$'`)],
+);
+
+/* ---------- Phase I: engagement (batch 2) — event registration + waitlist ---------- */
+
+/**
+ * A free programme devotees sign up for (PRD UTSAV-13): bhandara volunteers, akhand path
+ * participants. Staff enter every fact (no defaults). `confirmed` and `waitlisted` are counters
+ * changed only by server/events/events.ts under a row lock; the checks below are the last line
+ * of defence against overbooking.
+ */
+export const events = pgTable(
+  "events",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    slug: text("slug").notNull(),
+    kind: text("kind").notNull(),
+    titleHi: text("title_hi").notNull(),
+    titleEn: text("title_en").notNull(),
+    descriptionHi: text("description_hi").notNull(),
+    descriptionEn: text("description_en").notNull(),
+    placeHi: text("place_hi"),
+    placeEn: text("place_en"),
+    utsavSlug: text("utsav_slug"),
+    startsAt: ts("starts_at").notNull(),
+    endsAt: ts("ends_at"),
+    closesAt: ts("closes_at").notNull(),
+    capacity: integer("capacity").notNull(),
+    waitlistMax: integer("waitlist_max").notNull().default(0),
+    confirmed: integer("confirmed").notNull().default(0),
+    waitlisted: integer("waitlisted").notNull().default(0),
+    /** draft (staff only) → open (public) → cancelled (final). */
+    status: text("status").notNull().default("draft"),
+    cancelReason: text("cancel_reason"),
+    createdBy: uuid("created_by").references(() => staffUsers.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+    updatedAt: ts("updated_at").notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("events_slug_uq").on(t.slug),
+    index("events_starts_idx").on(t.startsAt),
+    check("events_slug", sql`${t.slug} ~ '^[a-z0-9-]{3,60}$'`),
+    check("events_kind", sql`${t.kind} in ('volunteer', 'participant')`),
+    check("events_status", sql`${t.status} in ('draft', 'open', 'cancelled')`),
+    check("events_capacity", sql`${t.capacity} between 1 and 5000`),
+    check("events_waitlist_max", sql`${t.waitlistMax} between 0 and 5000`),
+    check("events_confirmed", sql`${t.confirmed} between 0 and ${t.capacity}`),
+    check("events_waitlisted", sql`${t.waitlisted} between 0 and ${t.waitlistMax}`),
+    check("events_times", sql`${t.closesAt} <= ${t.startsAt} and (${t.endsAt} is null or ${t.endsAt} >= ${t.startsAt})`),
+  ],
+);
+
+/**
+ * One devotee's sign-up. Queue order = (created_at, id). One active (confirmed or waitlisted)
+ * sign-up per devotee per event. Deleted 90 days after the event (retention) or on erasure.
+ */
+export const eventRegistrations = pgTable(
+  "event_registrations",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    eventId: uuid("event_id")
+      .notNull()
+      .references(() => events.id, { onDelete: "restrict" }),
+    devoteeId: uuid("devotee_id")
+      .notNull()
+      .references(() => devotees.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    status: text("status").notNull(),
+    createdAt: createdAt(),
+    confirmedAt: ts("confirmed_at"),
+    cancelledAt: ts("cancelled_at"),
+    updatedAt: ts("updated_at").notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("event_registrations_active_uq").on(t.eventId, t.devoteeId).where(sql`${t.status} in ('confirmed', 'waitlisted')`),
+    index("event_registrations_queue_idx").on(t.eventId, t.status, t.createdAt),
+    index("event_registrations_devotee_idx").on(t.devoteeId),
+    check("event_registrations_status", sql`${t.status} in ('confirmed', 'waitlisted', 'cancelled', 'event_cancelled')`),
+    check("event_registrations_name", sql`char_length(${t.name}) between 1 and 60`),
+    check("event_registrations_confirmed_at", sql`(${t.status} <> 'confirmed') or ${t.confirmedAt} is not null`),
+  ],
+);
+
+/* ---------- Phase I: engagement (batch 3) — Form 10BD filings, Form 10BE certificates ---------- */
+
+/** Raw bytes (Postgres bytea). postgres-js gives a Buffer, PGlite a Uint8Array: both become Uint8Array. */
+const bytea = customType<{ data: Uint8Array; driverData: Uint8Array }>({
+  dataType: () => "bytea",
+  toDriver: (value) => Buffer.from(value),
+  fromDriver: (value) => new Uint8Array(value),
+});
+
+/**
+ * The trust's Form 10BD filing for a financial year, as staff record it from the income-tax
+ * portal (ARN + date). A revised filing is a new row with the next revision. Append-only (trigger).
+ */
+export const tenbdFilings = pgTable(
+  "tenbd_filings",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    fy: text("fy")
+      .notNull()
+      .references(() => receiptSeries.fy, { onDelete: "restrict" }),
+    revision: integer("revision").notNull(),
+    arn: text("arn").notNull(),
+    filedOn: date("filed_on", { mode: "string" }).notNull(),
+    actorId: uuid("actor_id").references(() => staffUsers.id, { onDelete: "restrict" }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex("tenbd_filings_fy_revision_uq").on(t.fy, t.revision),
+    check("tenbd_filings_revision", sql`${t.revision} >= 0`),
+    check("tenbd_filings_arn", sql`${t.arn} ~ '^[A-Za-z0-9/-]{5,40}$'`),
+  ],
+);
+
+/**
+ * A donor's Form 10BE as generated on the income-tax portal, attached by accounts staff to the
+ * devotee whose 80G receipts it covers (one per PAN per year; a newer upload replaces it for the
+ * donor). Never updated (trigger); deleted only on erasure (the portal keeps the original).
+ */
+export const tenbeCertificates = pgTable(
+  "tenbe_certificates",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    fy: text("fy")
+      .notNull()
+      .references(() => receiptSeries.fy, { onDelete: "restrict" }),
+    filingId: uuid("filing_id")
+      .notNull()
+      .references(() => tenbdFilings.id, { onDelete: "restrict" }),
+    devoteeId: uuid("devotee_id")
+      .notNull()
+      .references(() => devotees.id, { onDelete: "cascade" }),
+    panLast4: text("pan_last4").notNull(),
+    pdf: bytea("pdf").notNull(),
+    sizeBytes: integer("size_bytes").notNull(),
+    sha256: text("sha256").notNull(),
+    uploadedBy: uuid("uploaded_by").references(() => staffUsers.id, { onDelete: "restrict" }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("tenbe_certificates_devotee_idx").on(t.devoteeId, t.fy, t.panLast4, t.createdAt),
+    index("tenbe_certificates_fy_idx").on(t.fy),
+    check("tenbe_certificates_size", sql`${t.sizeBytes} between 1 and 1048576 and octet_length(${t.pdf}) = ${t.sizeBytes}`),
+    check("tenbe_certificates_pan", sql`${t.panLast4} ~ '^[0-9]{3}[A-Z]$'`),
+    check("tenbe_certificates_sha", sql`${t.sha256} ~ '^[0-9a-f]{64}$'`),
+  ],
 );

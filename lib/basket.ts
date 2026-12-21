@@ -68,10 +68,15 @@ export function useBasket(): readonly BasketLine[] {
   return useSyncExternalStore(subscribe, snapshot, () => EMPTY);
 }
 
-/** Adds a line (Phase E/F/G "add to basket" buttons call this). Same kind+ref+details → quantity grows. */
+/**
+ * Adds a line (Phase E/F/G "add to basket" buttons call this). Same kind+ref+details → quantity
+ * grows, except for a puja booking or a donation: those are always one unit (the server refuses
+ * qty > 1), so adding the identical line again (a double tap) changes nothing.
+ */
 export function addToBasket(line: BasketLine): void {
   const lines = [...snapshot()];
   const same = lines.findIndex((l) => l.kind === line.kind && l.ref === line.ref && JSON.stringify(l.details ?? null) === JSON.stringify(line.details ?? null));
+  if (same >= 0 && (line.kind === "seva" || line.kind === "daan")) return;
   if (same >= 0) lines[same] = { ...lines[same], qty: Math.min(100, lines[same].qty + line.qty) };
   else lines.push(line);
   write(lines);

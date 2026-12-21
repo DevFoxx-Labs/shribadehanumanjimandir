@@ -72,3 +72,56 @@ export function WeekdayDatePicker({
     </RadioGroup.Root>
   );
 }
+
+/**
+ * SevaDayPicker (DESIGN §4.2): the bookable days the server returned (allowed weekdays or a
+ * festival's dates, inside the window, before the cut-off; days past the cut-off are not in the
+ * list at all). A full day stays visible as "भर गया" and can't be picked. Same tile look as
+ * WeekdayDatePicker. The server checks the day and holds the place again at checkout.
+ */
+export function SevaDayPicker({
+  days,
+  value,
+  onValueChange,
+  locale,
+  labels,
+  label,
+}: {
+  days: { date: DayKey; left: number }[];
+  value: DayKey | null;
+  onValueChange: (day: DayKey) => void;
+  locale: Locale;
+  labels: { full: string; left: (n: number) => string };
+  label: string;
+}) {
+  const fmtWeekday = new Intl.DateTimeFormat(locale === "hi" ? "hi-IN" : "en-IN", { weekday: "short", timeZone: "Asia/Kolkata" });
+  const fmtMonth = new Intl.DateTimeFormat(locale === "hi" ? "hi-IN" : "en-IN", { month: "short", timeZone: "Asia/Kolkata" });
+  return (
+    <RadioGroup.Root aria-label={label} value={value ?? ""} onValueChange={onValueChange} className="grid grid-cols-3 gap-2 sm:grid-cols-5 lg:grid-cols-7">
+      {days.map((d) => {
+        const date = new Date(`${d.date}T12:00:00+05:30`);
+        const full = d.left <= 0;
+        const note = full ? labels.full : d.left <= 5 ? labels.left(d.left) : "";
+        return (
+          <RadioGroup.Item
+            key={d.date}
+            value={d.date}
+            disabled={full}
+            aria-label={`${fmtWeekday.format(date)} ${Number(d.date.slice(8))} ${fmtMonth.format(date)}${note ? ` · ${note}` : ""}`}
+            className={cn(
+              "flex min-h-[84px] flex-col items-center justify-center rounded-[12px] border border-[#f1cf9f] bg-peach px-1.5 py-2.5 text-center text-[12.5px] font-medium text-rd-ink-2 transition-colors",
+              "data-[state=checked]:border-sindoor data-[state=checked]:bg-sindoor data-[state=checked]:text-white",
+              "disabled:cursor-not-allowed disabled:border-rd-line disabled:bg-white disabled:opacity-60",
+              "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sindoor",
+            )}
+          >
+            <span>{fmtWeekday.format(date)}</span>
+            <b className="block text-[22px] font-bold leading-tight text-rd-ink in-data-[state=checked]:text-white">{Number(d.date.slice(8))}</b>
+            <span className="text-[11.5px]">{fmtMonth.format(date)}</span>
+            {note ? <em className={cn("block text-[11px] font-semibold not-italic in-data-[state=checked]:text-white", full ? "text-rd-muted" : "text-sindoor-dark")}>{note}</em> : null}
+          </RadioGroup.Item>
+        );
+      })}
+    </RadioGroup.Root>
+  );
+}

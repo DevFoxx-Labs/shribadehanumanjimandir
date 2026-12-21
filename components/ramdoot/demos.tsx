@@ -4,7 +4,7 @@ import { Checkbox } from "radix-ui";
 import { Tick02Icon } from "@hugeicons/core-free-icons";
 import { useState, useSyncExternalStore, type CSSProperties } from "react";
 import { BookingSummary } from "@/components/ramdoot/booking-summary";
-import { istDayKey, WeekdayDatePicker, type DayKey } from "@/components/ramdoot/date-picker";
+import { istDayKey, SevaDayPicker, WeekdayDatePicker, type DayKey } from "@/components/ramdoot/date-picker";
 import { TextAreaField, TextField } from "@/components/ramdoot/form-field";
 import { PackageSelector } from "@/components/ramdoot/package-selector";
 import { ReaderToolbar, type TextSize } from "@/components/ramdoot/reader-toolbar";
@@ -157,5 +157,24 @@ export function ReaderDemo({ locale, m }: { locale: Locale; m: Messages }) {
         ))}
       </div>
     </div>
+  );
+}
+
+/** SevaDayPicker states (Plan E2): open days, few places left, a full day ("भर गया"). */
+export function SevaDayPickerDemo({ locale }: { locale: Locale }) {
+  const now = useNow();
+  const [day, setDay] = useState<DayKey | null>(null);
+  if (!now) return <div aria-hidden className="h-[84px] rounded-[12px] border border-rd-line bg-white" />;
+  const start = new Date(now.getTime());
+  const days = [2, 4, 9, 11, 16, 18].map((n, i) => ({ date: istDayKey(new Date(start.getTime() + n * 86_400_000)), left: [12, 3, 0, 20, 1, 8][i] }));
+  return (
+    <SevaDayPicker
+      label={locale === "hi" ? "तिथि चुनें" : "Choose a date"}
+      days={days}
+      value={day}
+      onValueChange={setDay}
+      locale={locale}
+      labels={{ full: locale === "hi" ? "भर गया" : "Full", left: (n) => (locale === "hi" ? `${n} स्थान` : `${n} left`) }}
+    />
   );
 }

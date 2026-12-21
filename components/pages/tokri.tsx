@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { Suspense, type ReactNode } from "react";
 import { BasketView } from "@/components/commerce/basket-view";
 import { CheckoutFlow } from "@/components/commerce/checkout-flow";
+import { KhataTabs } from "@/components/khata/khata-tabs";
 import { WhatsappConsentToggle } from "@/components/commerce/consent-settings";
 import { PaymentStatus } from "@/components/commerce/payment-status";
 import { SitePage } from "@/components/ramdoot/site-page";
@@ -14,13 +15,18 @@ import { brand } from "@/lib/site";
 import { getOwnCheckout } from "@/server/commerce/checkout";
 import { consentHistory, hasConsent } from "@/server/devotee/consent";
 import { maskPhone } from "@/server/devotee/phone";
+import { bookingsForCheckout } from "@/server/seva/bookings";
+import { donationsForCheckout } from "@/server/daan/donations";
+import { ordersForCheckout } from "@/server/prasad/orders";
+import { prasadText } from "@/content/commerce/prasad-text";
+import { daanText } from "@/content/commerce/daan-text";
 
 /**
  * Basket, checkout, payment status and consent pages (Plan D7, DESIGN §4.5). Personal and
  * transactional: never indexed, never cached, and a plain 404 unless commerce is ready (proxy.ts
  * first, then commerceContext() here). The gateway script loads only on checkout, on Pay.
  */
-const privateMeta = (locale: Locale, title: string): Metadata => ({
+export const privateMeta = (locale: Locale, title: string): Metadata => ({
   title: { absolute: `${title} · ${brand.name[locale]}` },
   robots: { index: false, follow: false, nocache: true },
 });
@@ -30,7 +36,7 @@ export const checkoutMetadata = (locale: Locale) => privateMeta(locale, checkout
 export const safalMetadata = (locale: Locale) => privateMeta(locale, safalText.title[locale]);
 export const sahmatiMetadata = (locale: Locale) => privateMeta(locale, sahmatiText.title[locale]);
 
-function Frame({ locale, path, title, lead, children }: { locale: Locale; path: string; title: string; lead: string; children: ReactNode }) {
+export function Frame({ locale, path, title, lead, children }: { locale: Locale; path: string; title: string; lead: string; children: ReactNode }) {
   return (
     <SitePage locale={locale} path={path}>
       <section className="bg-linear-to-br from-maroon-dark via-maroon to-maroon-dark px-4 py-8 text-center text-on-dark sm:py-10">
@@ -38,6 +44,7 @@ function Frame({ locale, path, title, lead, children }: { locale: Locale; path: 
         <p className="mx-auto mt-2 max-w-[560px] text-[16px] leading-[1.6]">{lead}</p>
       </section>
       <div className="mx-auto w-full max-w-[760px] px-4 py-8">
+        {path === "/khata" || path.startsWith("/khata/") ? <KhataTabs locale={locale} path={path} /> : null}
         <Suspense fallback={<p className="text-rd-muted">…</p>}>{children}</Suspense>
       </div>
     </SitePage>
@@ -89,6 +96,9 @@ async function SafalBody({ locale, params }: { locale: Locale; params: Promise<{
   if (!own) notFound();
   const { checkout, lines } = own;
   const paid = checkout.status === "paid";
+  const bookingRows = paid && devotee ? await bookingsForCheckout(ctx.db, devotee.id, checkout.id) : [];
+  const receiptRows = paid && devotee ? await donationsForCheckout(ctx.db, devotee.id, checkout.id) : [];
+  const prasad = paid && devotee ? await ordersForCheckout(ctx.db, devotee.id, checkout.id) : { orders: [], invoice: null };
   return (
     <div className="grid gap-5">
       <p role="status" className={paid ? "rounded-xl bg-[#e9f4ec] px-4 py-3 text-[17px] font-semibold text-tulsi" : "rounded-xl bg-cream-2 px-4 py-3 text-[16px]"}>
@@ -113,6 +123,31 @@ async function SafalBody({ locale, params }: { locale: Locale; params: Promise<{
         <span>{formatPaise(checkout.totalPaise, locale)}</span>
       </p>
       {paid ? <p className="text-[15px] text-rd-ink-2">{safalText.documentsNext[locale]}</p> : null}
+      {bookingRows.length ? (
+        <p className="rounded-xl bg-cream-2 px-4 py-3 text-[15px] text-rd-ink">
+          {locale === "hi" ? "बुकिंग कोड" : "Booking code"}: <b className="tracking-wide">{bookingRows.map((b) => b.code).join(", ")}</b> ·{" "}
+          <a href={localePath(locale, "/khata/seva")} className="font-semibold text-sindoor-dark underline">
+            {locale === "hi" ? "मेरी पूजा बुकिंग" : "My puja bookings"}
+          </a>
+        </p>
+      ) : null}
+      {receiptRows.length ? (
+        <p className="rounded-xl bg-cream-2 px-4 py-3 text-[15px] text-rd-ink">
+          {daanText.safal[locale]}: <b className="tracking-wide">{receiptRows.map((r) => r.receiptNo).join(", ")}</b> ·{" "}
+          <a href={localePath(locale, "/khata/daan")} className="font-semibold text-sindoor-dark underline">
+            {daanText.account.title[locale]}
+          </a>
+        </p>
+      ) : null}
+      {prasad.orders.length ? (
+        <p className="rounded-xl bg-cream-2 px-4 py-3 text-[15px] text-rd-ink">
+          {prasadText.account.code[locale]}: <b className="tracking-wide">{prasad.orders.map((o) => o.code).join(", ")}</b>
+          {prasad.invoice ? <> · {prasad.invoice.invoiceNo}</> : null} ·{" "}
+          <a href={localePath(locale, "/khata/prasad")} className="font-semibold text-sindoor-dark underline">
+            {prasadText.account.title[locale]}
+          </a>
+        </p>
+      ) : null}
       <p className="text-[13.5px] text-rd-muted">
         {safalText.reference[locale]}: {checkout.id.slice(0, 8).toUpperCase()} ·{" "}
         <a href={localePath(locale, "/khata/sahmati")} className="font-semibold text-sindoor-dark underline">

@@ -47,9 +47,11 @@ export function readFeatures(env: Env) {
   const official = readStatus(env) === "official";
   const trustNamed = read(env, "RAMDOOT_TRUST_NAME") !== null;
   const money = (key: string) => official && trustNamed && readFlag(env, key);
-  const donations = money("FEATURE_DONATIONS");
+  // A receipt must carry the trust's registration number and PAN (PRD DAAN-12): without them, no donations.
+  const donations = money("FEATURE_DONATIONS") && read(env, "RAMDOOT_TRUST_REG_NO") !== null && read(env, "RAMDOOT_TRUST_PAN") !== null;
   const sevaBooking = money("FEATURE_SEVA_BOOKING");
-  const prasadShop = money("FEATURE_PRASAD_SHOP") && read(env, "RAMDOOT_FSSAI_NO") !== null;
+  // Prasad also needs the CA's GST decision (PRD §8 G1.6): which document the sale gets (readGst).
+  const prasadShop = money("FEATURE_PRASAD_SHOP") && read(env, "RAMDOOT_FSSAI_NO") !== null && readGst(env) !== null;
   return {
     donations,
     sevaBooking,
@@ -57,9 +59,44 @@ export function readFeatures(env: Env) {
     /** Basket, checkout and devotee sign-in (Plan D): exist only while a money module is on. */
     checkout: donations || sevaBooking || prasadShop,
     liveDarshan: official && readFlag(env, "FEATURE_LIVE_DARSHAN"),
+    /** Aarti reminders (Plan H4): opt-in, signed-in devotees only; see remindersReady(). */
+    aartiReminders: official && readFlag(env, "FEATURE_AARTI_REMINDERS"),
+    /**
+     * Ram naam lekhan (Plan I, PRD RAM-02): counts pages in the database with a proof-of-work key
+     * derived from AUTH_ENCRYPTION_KEY, so it needs official mode, the flag, a database and that key (fail closed).
+     */
+    ramNaam: official && readFlag(env, "FEATURE_RAM_NAAM") && read(env, "DATABASE_URL") !== null && authKeyValid(env),
+    /**
+     * Event registration + waitlist (Plan I batch 2, PRD UTSAV-13): free, but it needs devotee
+     * sign-in, which exists only with checkout (a money module); the pages also need commerceReady.
+     */
+    events: official && readFlag(env, "FEATURE_EVENTS") && (donations || sevaBooking || prasadShop),
+    /**
+     * Public donation transparency (Plan I batch 3): income by fund and month from issued
+     * receipts. Only while donations are on (official + flag + trust facts) and its own flag is set.
+     */
+    transparency: donations && readFlag(env, "FEATURE_TRANSPARENCY"),
     /** Staff admin (/admin, Plan C): kill switch. Also needs DATABASE_URL + AUTH_ENCRYPTION_KEY. */
     admin: readFlag(env, "FEATURE_ADMIN"),
   };
+}
+
+export const GSTIN_RE = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
+
+/**
+ * The prasad sale document, as the CA decided (owner decision 2026-12-20, PRD G1.6):
+ * RAMDOOT_GST_MODE = "bill_of_supply" or "tax_invoice". A tax invoice also needs the trust's
+ * GSTIN and its registered state (RAMDOOT_GST_STATE, e.g. "Uttar Pradesh"). Anything else = null,
+ * and the prasad shop stays off. Never guessed.
+ */
+export function readGst(env: Env): { mode: "bill_of_supply" | "tax_invoice"; gstin: string | null; state: string | null } | null {
+  const mode = read(env, "RAMDOOT_GST_MODE");
+  const gstinRaw = read(env, "RAMDOOT_GSTIN");
+  const gstin = gstinRaw && GSTIN_RE.test(gstinRaw) ? gstinRaw : null;
+  const state = read(env, "RAMDOOT_GST_STATE");
+  if (mode === "bill_of_supply") return { mode, gstin, state };
+  if (mode === "tax_invoice" && gstin && state) return { mode, gstin, state };
+  return null;
 }
 
 /** Razorpay key id format (also checked in lib/server/razorpay.ts). */
@@ -79,6 +116,36 @@ export function commerceReady(env: Env): boolean {
   if (!RAZORPAY_KEY_ID_RE.test(read(env, "RAZORPAY_KEY_ID") ?? "") || !read(env, "RAZORPAY_KEY_SECRET") || !read(env, "RAZORPAY_WEBHOOK_SECRET")) return false;
   const sms = Boolean(read(env, "MSG91_AUTH_KEY") && read(env, "MSG91_OTP_TEMPLATE_ID"));
   return sms || env.NODE_ENV !== "production";
+}
+
+function authKeyValid(env: Env): boolean {
+  const key = read(env, "AUTH_ENCRYPTION_KEY");
+  return Boolean(key) && Buffer.from(key as string, "base64").length === 32;
+}
+
+/** VAPID keys for web push (owner decision 2026-12-20: web-push package). Server-only env names. */
+export function readVapid(env: Env): { publicKey: string; privateKey: string; subject: string } | null {
+  const publicKey = read(env, "VAPID_PUBLIC_KEY") ?? "";
+  const privateKey = read(env, "VAPID_PRIVATE_KEY") ?? "";
+  const subject = read(env, "VAPID_SUBJECT") ?? "";
+  if (!/^[A-Za-z0-9_-]{87}$/.test(publicKey) || !/^[A-Za-z0-9_-]{43}$/.test(privateKey) || !/^(mailto:[^\s@]+@[^\s@]+|https:\/\/\S+)$/.test(subject)) return null;
+  return { publicKey, privateKey, subject };
+}
+
+/** Which reminder channels can actually send: push needs VAPID keys, email needs Resend. */
+export function reminderChannels(env: Env): { push: boolean; email: boolean } {
+  const resend = /^re_[A-Za-z0-9_]{8,}$/.test(read(env, "RESEND_API_KEY") ?? "") && read(env, "RESEND_FROM") !== null;
+  return { push: readVapid(env) !== null, email: resend };
+}
+
+/**
+ * Aarti reminders exist only with devotee accounts (commerceReady), their own flag and at least
+ * one channel that can send. Fail closed everywhere: proxy, page, actions and the cron job.
+ */
+export function remindersReady(env: Env): boolean {
+  if (!readFeatures(env).aartiReminders || !commerceReady(env)) return false;
+  const c = reminderChannels(env);
+  return c.push || c.email;
 }
 
 /**
@@ -148,9 +215,18 @@ export const brand = {
   trust: {
     legalName: readFact(env, "RAMDOOT_TRUST_NAME", "ट्रस्ट / संस्था का पंजीकृत नाम", "Registered trust name"),
     registrationNo: readFact(env, "RAMDOOT_TRUST_REG_NO", "पंजीकरण सं.", "Registration no."),
-    /** Only show 80G text when this is set (never claim it otherwise). */
-    has80G: readFlag(env, "RAMDOOT_TRUST_HAS_80G"),
+    pan: readFact(env, "RAMDOOT_TRUST_PAN", "ट्रस्ट का PAN", "Trust PAN"),
+    /**
+     * 80G text and the donor PAN field appear only when the flag is on AND the trust's PAN and
+     * 80G URN are set (fail closed: never claim 80G otherwise; PRD DAAN-11).
+     */
+    has80G: readFlag(env, "RAMDOOT_TRUST_HAS_80G") && read(env, "RAMDOOT_TRUST_PAN") !== null && read(env, "RAMDOOT_TRUST_80G_URN") !== null,
+    /** Unique Registration Number under section 80G and its date, as printed on 80G receipts. */
+    urn80G: read(env, "RAMDOOT_TRUST_80G_URN"),
+    urn80GDate: read(env, "RAMDOOT_TRUST_80G_URN_DATE"),
     fssai: read(env, "RAMDOOT_FSSAI_NO"),
+    /** Prasad sale document (bill of supply or tax invoice); null = not decided, prasad off. */
+    gst: readGst(env),
   },
 
   /** Grievance Officer (DPDP Act 2023; Consumer Protection (E-Commerce) Rules 2020). */

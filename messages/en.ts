@@ -33,6 +33,9 @@ export const en: Messages = {
     timings: "Timings",
     live: "Live",
     daan: "Donate",
+    ramNaam: "Ram Naam Lekhan",
+    karyakram: "Sign-ups",
+    paardarshita: "Donation Figures",
   },
   today: {
     open: "The temple is open now",
@@ -102,6 +105,7 @@ export const en: Messages = {
     privacy: "Privacy policy",
     terms: "Terms",
     refund: "Refund policy",
+    shipping: "Shipping policy",
     cookies: "Cookie policy",
     grievance: "Grievance redressal",
     about: "Darshan, aarti, puja, seva and visit information for the reclining Hanuman ji at the Triveni Sangam, Prayagraj — in one place.",

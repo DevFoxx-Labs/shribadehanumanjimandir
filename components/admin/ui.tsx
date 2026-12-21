@@ -33,15 +33,15 @@ export function Panel({ title, children, className }: { title?: string; children
   );
 }
 
-export function Tile({ href, icon, title, lead }: { href: string; icon: IconSvgElement; title: string; lead: string }) {
+export function Tile({ href, icon, title, lead, alert = false }: { href: string; icon: IconSvgElement; title: string; lead: string; alert?: boolean }) {
   return (
-    <Link href={href} className="rd-card flex min-h-24 items-center gap-4 p-4 transition-colors hover:border-gold">
+    <Link href={href} className={cn("rd-card flex min-h-24 items-center gap-4 p-4 transition-colors hover:border-gold", alert && "border-2 border-[#c0392b] bg-[#fdecea]")}>
       <span aria-hidden className="grid size-12 shrink-0 place-items-center rounded-full bg-cream-2 text-sindoor-dark">
         <Icon icon={icon} size={24} />
       </span>
       <span>
         <span className="block font-head text-[19px] font-bold text-maroon">{title}</span>
-        <span className="block text-[14px] leading-snug text-rd-ink-2">{lead}</span>
+        <span className={cn("block text-[14px] leading-snug", alert ? "font-semibold text-[#8a1f12]" : "text-rd-ink-2")}>{lead}</span>
       </span>
     </Link>
   );

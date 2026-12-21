@@ -1,6 +1,7 @@
 "use server";
 
 import { updateTag } from "next/cache";
+import QRCode from "qrcode";
 import { redirect } from "next/navigation";
 import type { ActionState } from "@/components/admin/action-form";
 import { aartiLabels, darshanLabels, templeTimings } from "@/content/temple/timings";
@@ -20,6 +21,9 @@ import {
   withdrawShringarPhoto,
 } from "@/server/services/operations";
 import { disableStaff } from "@/server/services/staff";
+import { saveLive } from "@/server/live/settings";
+import { cancelEvent, createEvent, setEventOpen, updateEvent, type EventInput } from "@/server/events/events";
+import { brand } from "@/lib/site";
 
 /**
  * Staff server actions (Plan C4). Each one re-checks the session itself (a page check never
@@ -46,6 +50,21 @@ const fieldNames: Record<string, string> = {
   date: "तिथि · Date",
   endDate: "अंतिम तिथि · End date",
   id: "प्रविष्टि · Entry",
+  youtube: "YouTube ID",
+  kind: "प्रकार · Kind",
+  titleHi: "हिंदी शीर्षक · Hindi title",
+  titleEn: "अंग्रेज़ी शीर्षक · English title",
+  descriptionHi: "हिंदी विवरण · Hindi description",
+  descriptionEn: "अंग्रेज़ी विवरण · English description",
+  placeHi: "हिंदी स्थान · Hindi place",
+  placeEn: "अंग्रेज़ी स्थान · English place",
+  utsavSlug: "उत्सव · Festival",
+  startsAt: "आरंभ · Starts",
+  endsAt: "समाप्ति · Ends",
+  closesAt: "पंजीकरण बंद · Sign-ups close",
+  capacity: "स्थान · Places",
+  waitlistMax: "प्रतीक्षा सूची · Waitlist",
+  reason: "कारण · Reason",
 };
 
 async function run(work: (staff: Staff, meta: { ipMasked: string | null; now: Date }) => Promise<{ tags?: string[] } | void>, okMessage: string): Promise<ActionState> {
@@ -94,13 +113,15 @@ export async function verifyAction(_: ActionState, data: FormData): Promise<Acti
   redirect("/admin");
 }
 
-export type SetupState = { ok: boolean; message: string; secret?: string; uri?: string } | null;
+export type SetupState = { ok: boolean; message: string; secret?: string; uri?: string; qr?: string } | null;
 
 export async function startSetupAction(): Promise<SetupState> {
   const { db, key } = await adminContext();
   const result = await startEnrollment(db, await readStaffToken(), key, "Shri Bade Hanuman Ji Mandir", new Date());
   if (!result.ok) return { ok: false, message: "सत्र समाप्त, फिर से साइन इन करें · Session ended, please sign in again" };
-  return { ok: true, message: "", secret: result.secret, uri: result.uri };
+  // QR made here (gap #18, owner OK 2026-12-20): SVG from our own otpauth URI only.
+  const qr = await QRCode.toString(result.uri, { type: "svg", errorCorrectionLevel: "M", margin: 1, width: 220 });
+  return { ok: true, message: "", secret: result.secret, uri: result.uri, qr };
 }
 
 export async function confirmSetupAction(_: ActionState, data: FormData): Promise<ActionState> {
@@ -137,6 +158,12 @@ export async function publishNoticeAction(_: ActionState, data: FormData) {
 
 export async function withdrawNoticeAction(_: ActionState, data: FormData) {
   return run((s, meta) => withdrawNotice(s.ctx.db, s.actor, str(data, "id"), meta), "सूचना हटाई गई · Notice withdrawn");
+}
+
+/** Live darshan stream (Plan H5): refused while the module is off, like every surface. */
+export async function liveAction(_: ActionState, data: FormData) {
+  if (!brand.features.liveDarshan) return fail("लाइव दर्शन बंद है · Live darshan is switched off");
+  return run((s, meta) => saveLive(s.ctx.db, s.actor, { youtube: str(data, "youtube"), noteHi: str(data, "noteHi"), noteEn: str(data, "noteEn") }, meta), "लाइव दर्शन अद्यतन · Live darshan updated");
 }
 
 export async function crowdAction(_: ActionState, data: FormData) {
@@ -201,4 +228,50 @@ export async function createStaffAction(_: ActionState, data: FormData) {
 
 export async function disableStaffAction(_: ActionState, data: FormData) {
   return run((s, meta) => disableStaff(s.ctx.db, s.actor, str(data, "id"), meta), "खाता बंद किया गया · Account disabled");
+}
+
+/* ---------- Event sign-ups (Plan I batch 2) ---------- */
+
+const eventFields = (data: FormData): EventInput => ({
+  slug: str(data, "slug"),
+  kind: str(data, "kind"),
+  titleHi: str(data, "titleHi"),
+  titleEn: str(data, "titleEn"),
+  descriptionHi: str(data, "descriptionHi"),
+  descriptionEn: str(data, "descriptionEn"),
+  placeHi: str(data, "placeHi"),
+  placeEn: str(data, "placeEn"),
+  utsavSlug: str(data, "utsavSlug"),
+  startsAt: str(data, "startsAt"),
+  endsAt: str(data, "endsAt"),
+  closesAt: str(data, "closesAt"),
+  capacity: str(data, "capacity"),
+  waitlistMax: str(data, "waitlistMax"),
+});
+const utsavSlugs = utsavList.map((u) => u.slug);
+const eventsOff = () => fail("पंजीकरण बंद है · Event sign-ups are switched off");
+
+export async function createEventAction(_: ActionState, data: FormData) {
+  if (!brand.features.events) return eventsOff();
+  return run((s, meta) => createEvent(s.ctx.db, s.actor, eventFields(data), utsavSlugs, meta), "आयोजन बना (ड्राफ़्ट) · Event created (draft)");
+}
+
+export async function updateEventAction(_: ActionState, data: FormData) {
+  if (!brand.features.events) return eventsOff();
+  return run(async (s, meta) => {
+    const r = await updateEvent(s.ctx.db, s.actor, str(data, "id"), eventFields(data), utsavSlugs, meta);
+    return { tags: r.tags };
+  }, "सहेजा गया · Saved");
+}
+
+export async function publishEventAction(_: ActionState, data: FormData) {
+  if (!brand.features.events) return eventsOff();
+  const open = str(data, "open") === "true";
+  return run((s, meta) => setEventOpen(s.ctx.db, s.actor, str(data, "id"), open, meta), open ? "प्रकाशित · Published" : "ड्राफ़्ट में · Back to draft");
+}
+
+export async function cancelEventAction(_: ActionState, data: FormData) {
+  if (!brand.features.events) return eventsOff();
+  if (str(data, "sure") !== "yes") return fail("पुष्टि करें · Please tick the confirmation");
+  return run((s, meta) => cancelEvent(s.ctx.db, s.actor, str(data, "id"), str(data, "reason"), meta), "आयोजन रद्द; सभी को संदेश जा रहा है · Event cancelled; everyone is being told");
 }
