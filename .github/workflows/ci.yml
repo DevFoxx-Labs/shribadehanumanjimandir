@@ -1,0 +1,158 @@
+# Enforcement gates (owner standards: secure-development, database-safety, web-performance,
+# engineering-workflow). Every job must pass before a merge to master. No repository secrets are
+# used: every key below is generated per run or a fake value; nothing real reaches CI.
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NODE_VERSION: "22"
+  NEXT_TELEMETRY_DISABLED: "1"
+
+jobs:
+  checks:
+    name: Lint, types, tests (+ real Postgres races), dependency audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+      - name: Dependency audit (production deps; high or critical fails)
+        run: npm audit --omit=dev --audit-level=high
+      - run: npm run lint
+      - run: npm run typecheck
+      - name: Tests (PGlite) + race tests on a throwaway Postgres database
+        env:
+          TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
+        run: npm test
+
+  secrets:
+    name: Secret scan (gitleaks, full history)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: gitleaks
+        run: docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:v8.21.2 git /repo --redact --no-banner -v
+
+  sast:
+    name: SAST (Semgrep OWASP Top 10 + TypeScript + React)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    container:
+      image: semgrep/semgrep:1.99.0
+    steps:
+      - uses: actions/checkout@v4
+      - name: semgrep (ERROR findings fail the build)
+        run: semgrep scan --config p/owasp-top-ten --config p/typescript --config p/react --severity ERROR --error --metrics=off --exclude node_modules --exclude .next --exclude docs
+
+  build-verify:
+    name: Build + verify (all off, then all on) + Lighthouse
+    needs: checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      SITE_URL: https://example.invalid
+      NEXT_DIST_DIR: .next-verify
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+
+      # 1. Every module off: the public site alone, nothing switched on may leak.
+      - name: Build (all off)
+        run: npm run build
+      - name: Verify (all off)
+        run: |
+          npx next start -p 3417 > server-off.log 2>&1 &
+          for i in $(seq 1 60); do curl -sf -o /dev/null http://localhost:3417/ && break; sleep 1; done
+          BASE_URL=http://localhost:3417 npm run verify
+      - name: Lighthouse CI (mobile; key public routes)
+        run: npx --yes @lhci/cli@0.14.0 autorun --config=lighthouserc.json
+      - name: Stop server
+        if: always()
+        run: pkill -f "next start" || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: lighthouse-reports
+          path: .lighthouseci
+          retention-days: 14
+
+      # 2. Every module on, against a local PGlite with generated fake keys (no real gateway/SMS).
+      - name: Fake env for the all-on run
+        run: |
+          rand() { node -e "process.stdout.write(require('crypto').randomBytes($1).toString('$2'))"; }
+          vapid=$(npx --no-install web-push generate-vapid-keys --json)
+          {
+            echo "AUTH_ENCRYPTION_KEY=$(rand 32 base64)"
+            echo "DATABASE_URL=pglite:./.data/verify"
+            echo "DB_LOCAL_VERIFY=true"
+            echo "FEATURE_ADMIN=true"
+            echo "RAMDOOT_STATUS=official"
+            echo "RAMDOOT_TRUST_NAME=CI Verify Trust (test)"
+            echo "RAMDOOT_TRUST_REG_NO=CI/REG/0000"
+            echo "RAMDOOT_TRUST_PAN=AAAAA0000A"
+            echo "RAMDOOT_TRUST_HAS_80G=true"
+            echo "RAMDOOT_TRUST_80G_URN=CIURN0000000000000"
+            echo "RAMDOOT_TRUST_80G_URN_DATE=2026-04-01"
+            echo "FEATURE_DONATIONS=true"
+            echo "FEATURE_SEVA_BOOKING=true"
+            echo "FEATURE_PRASAD_SHOP=true"
+            echo "RAMDOOT_FSSAI_NO=00000000000000"
+            echo "RAMDOOT_GST_MODE=bill_of_supply"
+            echo "FEATURE_LIVE_DARSHAN=true"
+            echo "FEATURE_AARTI_REMINDERS=true"
+            echo "FEATURE_RAM_NAAM=true"
+            echo "FEATURE_EVENTS=true"
+            echo "FEATURE_TRANSPARENCY=true"
+            echo "RAZORPAY_KEY_ID=rzp_test_$(rand 8 hex)"
+            echo "RAZORPAY_KEY_SECRET=$(rand 24 hex)"
+            echo "RAZORPAY_WEBHOOK_SECRET=$(rand 24 hex)"
+            echo "MSG91_AUTH_KEY=$(rand 16 hex)"
+            echo "MSG91_OTP_TEMPLATE_ID=$(rand 12 hex)"
+            echo "CRON_SECRET=$(rand 32 hex)"
+            echo "VAPID_PUBLIC_KEY=$(echo "$vapid" | node -pe 'JSON.parse(require("fs").readFileSync(0,"utf8")).publicKey')"
+            echo "VAPID_PRIVATE_KEY=$(echo "$vapid" | node -pe 'JSON.parse(require("fs").readFileSync(0,"utf8")).privateKey')"
+            echo "VAPID_SUBJECT=mailto:ci@example.invalid"
+          } >> "$GITHUB_ENV"
+      - name: Migrate the local PGlite
+        run: npm run db:migrate
+      - name: Build (all on)
+        run: npm run build
+      - name: Verify (all on)
+        run: |
+          npx next start -p 3417 > server-on.log 2>&1 &
+          for i in $(seq 1 60); do curl -sf -o /dev/null http://localhost:3417/ && break; sleep 1; done
+          BASE_URL=http://localhost:3417 COMMERCE_EXPECTED=true SEVA_EXPECTED=true DAAN_EXPECTED=true PRASAD_EXPECTED=true ADMIN_EXPECTED=true \
+            REMINDERS_EXPECTED=true LIVE_EXPECTED=true RAMNAAM_EXPECTED=true EVENTS_EXPECTED=true TRANSPARENCY_EXPECTED=true npm run verify
+      - name: Server logs on failure
+        if: failure()
+        run: tail -n 80 server-off.log server-on.log || true

@@ -40,7 +40,7 @@ export async function tryCommerceContext(): Promise<CommerceContext | null> {
   if (!db || !keys || !sms) return null;
   let key: Buffer;
   try {
-    key = loadKey(process.env.AUTH_ENCRYPTION_KEY);
+    key = loadKey(process.env.AUTH_ENCRYPTION_KEY, process.env.AUTH_ENCRYPTION_KEY_PREVIOUS);
   } catch {
     return null;
   }

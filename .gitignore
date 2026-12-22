@@ -47,3 +47,6 @@ next-env.d.ts
 
 # local PGlite databases (dev/verify only)
 /.data/
+
+# Lighthouse CI reports (CI artifact only)
+/.lighthouseci/

@@ -50,7 +50,7 @@ async function run(request: Request): Promise<Response> {
   };
   let key: Buffer | null = null;
   try {
-    key = loadKey(process.env.AUTH_ENCRYPTION_KEY);
+    key = loadKey(process.env.AUTH_ENCRYPTION_KEY, process.env.AUTH_ENCRYPTION_KEY_PREVIOUS);
   } catch {
     key = null;
   }

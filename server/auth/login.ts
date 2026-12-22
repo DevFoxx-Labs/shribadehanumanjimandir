@@ -11,7 +11,7 @@ import { recordAudit, type Actor } from "../audit.ts";
 import type { Db } from "../db/client.ts";
 import { staffUsers } from "../db/schema.ts";
 import { isRole } from "../authz.ts";
-import { open, seal, sha256 } from "./crypto.ts";
+import { open, openWithKeyring, seal, sha256 } from "./crypto.ts";
 import { burnPasswordCheck, hashPassword, passwordProblem, verifyPassword } from "./password.ts";
 import { createSession, deleteOtherSessions, deleteSession, readSession } from "./sessions.ts";
 import { hit } from "./throttle.ts";
@@ -67,14 +67,16 @@ export async function verifySecondFactor(db: Db, input: { token: string | undefi
   if (!limit.allowed) return { ok: false, reason: "throttled", retryAfter: limit.retryAfter };
   const [user] = await db.select().from(staffUsers).where(eq(staffUsers.id, session.user.id)).limit(1);
   if (!user?.totpSecretEnc) return { ok: false, reason: "invalid" };
-  const step = checkTotp(open(user.totpSecretEnc, key), input.code, user.totpLastStep, meta.now);
+  const sealed = openWithKeyring(user.totpSecretEnc, key);
+  const step = checkTotp(sealed.plain, input.code, user.totpLastStep, meta.now);
   const actor: Actor = { id: user.id, email: user.email, role: user.role };
   if (step === null) {
     await recordAudit(db, { actor, action: "auth.code_failed", entity: "staff_user", entityId: user.id, ipMasked: meta.ipMasked });
     return { ok: false, reason: "invalid" };
   }
   await db.transaction(async (tx) => {
-    await tx.update(staffUsers).set({ totpLastStep: step }).where(eq(staffUsers.id, user.id));
+    // Key rotation: a secret still sealed with a previous key is re-sealed with the current one.
+    await tx.update(staffUsers).set(sealed.stale ? { totpLastStep: step, totpSecretEnc: seal(sealed.plain, key) } : { totpLastStep: step }).where(eq(staffUsers.id, user.id));
     await recordAudit(tx, { actor, action: "auth.signed_in", entity: "staff_user", entityId: user.id, ipMasked: meta.ipMasked });
   });
   await deleteSession(db, session.id);

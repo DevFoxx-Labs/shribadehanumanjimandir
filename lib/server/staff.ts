@@ -29,7 +29,7 @@ export async function adminContext(): Promise<AdminContext> {
   if (!db) notFound();
   let key: Buffer;
   try {
-    key = loadKey(process.env.AUTH_ENCRYPTION_KEY);
+    key = loadKey(process.env.AUTH_ENCRYPTION_KEY, process.env.AUTH_ENCRYPTION_KEY_PREVIOUS);
   } catch {
     notFound();
   }

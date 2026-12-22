@@ -24,7 +24,7 @@ export async function POST(request: Request) {
   if (!brand.features.admin) return json(404, { error: "not found" });
   const db = await getDb();
   try {
-    loadKey(process.env.AUTH_ENCRYPTION_KEY);
+    loadKey(process.env.AUTH_ENCRYPTION_KEY, process.env.AUTH_ENCRYPTION_KEY_PREVIOUS);
   } catch {
     return json(404, { error: "not found" });
   }

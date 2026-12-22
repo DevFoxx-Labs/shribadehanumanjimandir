@@ -16,6 +16,18 @@ type PageMetaInput = {
  * description, hreflang hi-IN / en-IN / x-default (Hindi), og:locale. Never set
  * openGraph.url in a layout: every page passes its own path here.
  */
+/**
+ * The site-wide share image (app/opengraph-image.jpg, from scripts/make-og-image.mjs). A page's
+ * own `openGraph` replaces the inherited file image, so every page names it here.
+ */
+const shareImage = (locale: Locale, file: "opengraph-image" | "twitter-image") => ({
+  url: `/${file}.jpg`,
+  width: 1200,
+  height: 630,
+  type: "image/jpeg",
+  alt: `${brand.name[locale]}, ${brand.shortTagline[locale]}`,
+});
+
 export function pageMeta({ locale, path, title, description }: PageMetaInput): Metadata {
   // `absolute` so English pages carry the English brand name (the root template is Hindi).
   const fullTitle = title ? `${title} · ${brand.name[locale]}` : brand.seo.title[locale];
@@ -31,8 +43,9 @@ export function pageMeta({ locale, path, title, description }: PageMetaInput): M
       url: localePath(locale, path),
       title: fullTitle,
       description,
+      images: [shareImage(locale, "opengraph-image")],
     },
-    twitter: { card: "summary_large_image", title: fullTitle, description },
+    twitter: { card: "summary_large_image", title: fullTitle, description, images: [shareImage(locale, "twitter-image")] },
   };
 }
 

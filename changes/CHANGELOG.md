@@ -2,6 +2,27 @@
 
 Newest first. Never rewrite an entry; a correction is a new entry with `Corrects: <date> — …`.
 
+## 2026-12-22 — Portal › Launch hardening: CI gates, real-Postgres race tests, key rotation, share image
+
+- **Type:** Hardening (High tier: auth keys, money concurrency)
+- **Owner decision (2026-12-22):** after Phase I, work on launch hardening: fix the 🟠 gaps I can, add CI gates (secret scan, dependency audit, Semgrep, Lighthouse CI), owner-only items to the TODO.
+- **Threat model (abuse → defence → layer):**
+  - A leaked `AUTH_ENCRYPTION_KEY` (copied `.env`, former team member) → rotate without losing sealed TOTP secrets or append-only sealed PANs: new key seals and signs, `AUTH_ENCRYPTION_KEY_PREVIOUS` only opens; TOTP secrets re-sealed on next sign-in; malformed previous key = 404 (fail closed) → *recover*.
+  - Overselling or duplicate receipt numbers under real parallel connections (PGlite serialises) → `tests/postgres-race.test.mjs` on Postgres 17 in CI: 100 checkouts / 10 places, 40 parallel donation webhooks → serials 1..40, 30 event sign-ups for 5 + 5 waitlist → *enforce automatically*.
+  - A committed secret, a vulnerable dependency, an injection pattern, a module that stops failing closed, a performance regression → CI: gitleaks (full history), `npm audit --omit=dev --audit-level=high`, Semgrep OWASP/TypeScript/React (ERROR fails), build + verify off and all-on, Lighthouse CI → *enforce automatically*. CI uses no repository secrets; the all-on env is generated fake per run (`rzp_test_`, random keys).
+- **What changed:**
+  - `scripts/node/` (ts-loader, register, run-tests): `npm test` and the DB scripts run on Node ≥ 20.19 with TypeScript's `transpileModule` (built-in type stripping can't run `server/`'s parameter properties). `engines.node >= 20.19`.
+  - `server/auth/crypto.ts`: `loadKey(current, previous)`, `openWithKeyring` (`stale` flag); every `loadKey` call passes `AUTH_ENCRYPTION_KEY_PREVIOUS`. `server/auth/login.ts`: re-seal a stale TOTP secret in the sign-in transaction.
+  - Share image (gap #3): `scripts/make-og-image.mjs` → `app/opengraph-image.jpg` + `twitter-image.jpg` (1200×630, 73 KB). Devanagari shaped by sharp's Pango + HarfBuzz with Mukta; the art is shown whole and labelled "कलाकृति". `pageMeta()` names it on every page, because a page's own `openGraph` dropped the inherited file image.
+  - `.github/workflows/ci.yml`, `lighthouserc.json` (6 key pages, performance ≥ 0.9, LCP ≤ 2.5 s, CLS ≤ 0.1, TBT ≤ 200 ms, a11y and SEO ≥ 0.95), `.gitignore` `/.lighthouseci/`.
+  - `docs/runbooks/key-rotation.md`; `.env.example` `AUTH_ENCRYPTION_KEY_PREVIOUS`; `CLAUDE.md` "Launch hardening" section and the corrected test command.
+- **Files:** `server/auth/crypto.ts`, `server/auth/login.ts`, 9 `loadKey` callers in `app/` and `lib/server/`, `lib/seo.ts`, `scripts/node/*`, `scripts/make-og-image.mjs`, `scripts/verify.mjs`, `tests/key-rotation.test.mjs`, `tests/postgres-race.test.mjs`, `app/opengraph-image.*`, `app/twitter-image.*`, `package.json`.
+- **API / DB:** no schema change, no migration. New env `AUTH_ENCRYPTION_KEY_PREVIOUS` (optional).
+- **Gaps:** closed #3 (share image), #26 (self-service rights shipped in Phase H), #63 (key rotation). #4 and #24 lowered to 🟡 and rewritten. New #87 (CI never run) to #90.
+- **Verified:** `npm run lint` clean; `tsc --noEmit` clean; `npm test` 165 tests: 162 pass, 0 fail, 3 skipped (Postgres race tests need `TEST_DATABASE_URL`; their fixtures passed on a PGlite dry run); build + verify everything off **864 passed**; all-on (every module, plus a random `AUTH_ENCRYPTION_KEY_PREVIOUS`) **971 passed**; share image looked at (Devanagari conjuncts correct, art uncropped).
+- **Not verified here:** gitleaks, Semgrep and Lighthouse CI were **not run locally** (binary download refused, Docker registries unreachable from this machine); the CI workflow has never run (gap #87); no Lighthouse numbers recorded (gap #88).
+- **Open / follow-ups:** first CI run and Semgrep triage; branch protection; pnpm vs npm decision (#4).
+
 ## 2026-12-22 — Portal › Phase I (batch 3): Form 10BD/10BE in the account, public donation figures
 
 - **Type:** Feature (High risk tier for 10BE: a file upload carrying name, PAN and address; Medium for the public figures)

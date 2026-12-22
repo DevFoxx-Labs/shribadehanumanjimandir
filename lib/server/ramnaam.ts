@@ -15,7 +15,7 @@ export async function ramNaamContext(): Promise<{ db: Db; key: Buffer }> {
   if (!db) notFound();
   let key: Buffer;
   try {
-    key = powKey(loadKey(process.env.AUTH_ENCRYPTION_KEY));
+    key = powKey(loadKey(process.env.AUTH_ENCRYPTION_KEY, process.env.AUTH_ENCRYPTION_KEY_PREVIOUS));
   } catch {
     notFound();
   }

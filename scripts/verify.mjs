@@ -105,10 +105,19 @@ for (const [hi, en] of pagePairs) {
     check(/<script type="application\/ld\+json">/.test(html), `${path} has JSON-LD`);
     check(/hrefLang="hi-IN"/.test(html) && /hrefLang="en-IN"/.test(html) && /hrefLang="x-default"/.test(html), `${path} has hreflang hi-IN, en-IN, x-default`);
     check(new RegExp(`og:locale" content="${locale}_IN"`).test(html), `${path} og:locale ${locale}_IN`);
+    check(/<meta property="og:image" content="[^"]*\/opengraph-image\.jpg/.test(html) && /<meta property="og:image:alt"/.test(html), `${path} has the share image + alt`);
+    check(/<meta name="twitter:image" content="[^"]*\/twitter-image\.jpg/.test(html), `${path} has the twitter image`);
     check(new RegExp(`class="rd-root[^"]*"[^>]*lang="${locale}"|lang="${locale}"[^>]*class="rd-root`).test(html), `${path} content is marked lang="${locale}"`);
   }
 }
 check(/<html lang="hi"/.test(htmlOf["/"]), `/ <html lang="hi">`);
+{
+  const ogPath = htmlOf["/"].match(/<meta property="og:image" content="([^"]+)"/)?.[1] ?? "";
+  const og = await get(new URL(ogPath, "http://x").pathname + new URL(ogPath, "http://x").search);
+  const bytes = Buffer.from(await og.arrayBuffer());
+  check(og.status === 200 && og.headers.get("content-type") === "image/jpeg" && bytes.length > 10_000 && bytes.length < 300_000, `share image serves a JPEG under 300 KB (${og.status}, ${bytes.length} B)`);
+  check(!og.headers.get("set-cookie"), "share image sets no cookie");
+}
 for (const [hi, en] of pagePairs) {
   const title = (path) => htmlOf[path].match(/<title>([^<]*)<\/title>/)?.[1] ?? "";
   check(/[\u0900-\u097F]/.test(title(hi)), `${hi} <title> is in Hindi (${title(hi)})`);

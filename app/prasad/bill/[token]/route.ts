@@ -25,7 +25,7 @@ export async function GET(_request: Request, { params }: RouteContext<"/prasad/b
   if (!db) return gone();
   let key: Buffer;
   try {
-    key = loadKey(process.env.AUTH_ENCRYPTION_KEY);
+    key = loadKey(process.env.AUTH_ENCRYPTION_KEY, process.env.AUTH_ENCRYPTION_KEY_PREVIOUS);
   } catch {
     return gone();
   }

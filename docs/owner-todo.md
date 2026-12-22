@@ -1,5 +1,14 @@
 # Owner TODO
 
+## 2026-12-22 — Launch hardening (CI, keys, share image): please do
+
+- [ ] Push the branch and open the first CI run (GitHub Actions). Send me the failures, especially Semgrep findings and Lighthouse numbers (gaps #87, #88). The Postgres race tests run there for the first time (gap #24).
+- [ ] When CI is green: GitHub → Settings → Branches → protect `master`: require the `checks`, `secrets`, `sast` and `build-verify` jobs, require a pull request, no force-push.
+- [ ] Turn on GitHub secret scanning + push protection and Dependabot alerts for the repository.
+- [ ] Decide npm or pnpm for good (gap #4); I'll then drop the other lock file.
+- [ ] Keep `AUTH_ENCRYPTION_KEY` in two places (password manager + an offline copy). Rotate it every 12 months and at once if it may have leaked (docs/runbooks/key-rotation.md).
+- [ ] Ask the trust's CA how long donation records (with PANs) must be kept: the old encryption key must be kept that long after a rotation.
+
 ## 2026-12-22 — Phase I batch 3 (Form 10BE, donation figures): please do
 
 - [ ] Run migrations `0013_phase_i_tenbe.sql` and `0014_phase_i_tenbe_guards.sql` on staging, then production, through the pipeline.

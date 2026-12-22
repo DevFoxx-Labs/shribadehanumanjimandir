@@ -15,8 +15,11 @@ The owner's global standards apply in full: `engineering-workflow`, `secure-deve
 - Next.js 16 (App Router, `cacheComponents`, `partialPrefetching`), React 19, Tailwind CSS 4.
 - Read `node_modules/next/dist/docs/` before using a Next API: this version differs from older docs.
 - Content pages are static (`export const ensureStatic = "navigation"`). Keep them static.
-- `pnpm test` = `node --test`, loading `lib/*.ts` with Node's built-in type stripping (Node ≥ 23.6).
-  Files tests import (`lib/timings.ts`, `lib/site.ts`) may use `import type` from `@/…` only.
+- `npm test` = `scripts/node/run-tests.mjs`: `node --test` over `tests/*.test.mjs` with the repo's own
+  TS loader (`scripts/node/register.mjs`, TypeScript `transpileModule`), so Node ≥ 20.19 works.
+  Built-in type stripping is not enough: `server/` uses parameter properties. Scripts run the
+  same way: `node --import ./scripts/node/register.mjs scripts/x.ts`. Files tests import may use
+  `import type` from `@/…` only (the loader does not resolve the alias).
 
 ## Structure
 - **One config:** `lib/site.ts` (brand, `SITE_URL`, SEO text, contact/trust/grievance facts from
@@ -167,9 +170,26 @@ The owner's global standards apply in full: `engineering-workflow`, `secure-deve
 - `next.config.ts` `images.deviceSizes` tops out at 1920; keep sources ≤ 1920 px (`pnpm verify`).
 - One `fetchPriority="high"` hero image; everything else lazy. Maps and video are click-to-load.
 
+## Launch hardening: CI gates and keys
+- **CI** (`.github/workflows/ci.yml`, no repository secrets): `npm audit --omit=dev --audit-level=high`, lint,
+  typecheck, tests (with a Postgres 17 service for `tests/postgres-race.test.mjs`), gitleaks,
+  Semgrep (`p/owasp-top-ten`, `p/typescript`, `p/react`, ERROR fails), build + verify with
+  everything off, Lighthouse CI (`lighthouserc.json`), then a fake all-on env (generated in
+  the job, `rzp_test_` keys) → migrate → build → verify with every `*_EXPECTED`. A new module
+  adds its flag and `*_EXPECTED` to that job.
+- **Race tests on real Postgres** need `TEST_DATABASE_URL` (localhost only; each run creates and
+  drops its own `rd_race_<hex>` database). A new money or capacity path adds a parallel case.
+- **Key rotation:** `AUTH_ENCRYPTION_KEY` seals and signs; `AUTH_ENCRYPTION_KEY_PREVIOUS` only
+  opens (`openWithKeyring`). Every `loadKey` call passes both env values. Never re-seal
+  append-only rows. Runbook: `docs/runbooks/key-rotation.md`.
+- **Share image:** `app/opengraph-image.jpg` + `twitter-image.jpg` come from
+  `scripts/make-og-image.mjs` (sharp + Pango shapes Devanagari; satori can't). Re-run it after
+  a brand or art change. `pageMeta` names it on every page (a page's own `openGraph`
+  replaces the inherited file image).
+
 ## Verify before "done"
 ```
-pnpm lint && pnpm typecheck && pnpm test
+npm run lint && npm run typecheck && npm test
 SITE_URL=https://example.invalid NEXT_DIST_DIR=.next-verify pnpm build   # never into .next while `pnpm dev` runs
 SITE_URL=https://example.invalid NEXT_DIST_DIR=.next-verify pnpm start -p 3417
 BASE_URL=http://localhost:3417 pnpm verify
